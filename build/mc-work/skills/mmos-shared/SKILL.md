@@ -4,8 +4,8 @@ description: Query MMOS using an employee-delegated CLI.
 ---
 
 Use `mmos-cli --help`, `mmos-cli schema` and `mmos-cli schema ID` to discover supported commands and parameters.
-Create a profile with `mmos-cli profile add work --url https://erp.example.com`.
-Run `mmos-cli auth login --no-wait` for account access, including writes and restricted reads. To limit access, add `--scopes project:read` or another explicit list. Open verification_uri, check the code and confirm only the intended scopes in the ERP Session.
+Check the active origin with `mmos-cli profile list`. A fresh MC Work install defaults to production (`https://mmos.muchenai.com`) without asking for a URL. Respect any existing selection. Switch only at the user's request after checking the target URL. A standalone install with no profile needs `mmos-cli profile add work --url URL` with the intended HTTPS origin.
+For ordinary queries, run `mmos-cli auth login --scopes all:read --no-wait`. Use narrower scopes such as `project:read` when appropriate. Open verification_uri, check the code and confirm only the intended scopes in the ERP Session.
 Finish with `mmos-cli auth wait --request-id ID`. Credentials use OS secure storage (Windows CurrentUser DPAPI, macOS Keychain, or Linux Secret Service via `secret-tool`); authentication fails closed if no OS secure backend is available and never downgrades to plaintext files.
 Use JSON output for automation. Preserve request IDs when reporting failures. Never print or copy credential files.
 Use `--dry-run` for local parameter validation. It makes no network request.

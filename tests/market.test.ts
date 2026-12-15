@@ -49,6 +49,74 @@ it('installs as a self-contained MC Work CLI with an offline version probe and 1
   expect(await readdir(directory)).toEqual([]);
 });
 
+it('selects production on a fresh market install without writing settings or changing the standalone CLI', async () => {
+  const directory = await home();
+  const state = JSON.parse((await run(directory, 'profile', 'list')).stdout).data;
+  expect(state).toEqual({ active: 'prod', profiles: { prod: { origin: 'https://mmos.muchenai.com' } } });
+  await expect(run(directory, 'schema', '--list')).rejects.toMatchObject({
+    code: 3, stdout: expect.stringContaining('SCHEMA_REQUIRED'),
+  });
+  await expect(run(directory, 'whoami', '--profile', 'typo')).rejects.toMatchObject({
+    code: 2, stdout: expect.stringContaining('PROFILE_REQUIRED'),
+  });
+  expect(await readdir(directory)).toEqual([]);
+  const standalone = await execute(process.execPath, [join(import.meta.dirname, '../dist/main.js'), 'profile', 'list'], {
+    env: { ...process.env, MMOS_CLI_HOME: directory },
+  });
+  expect(JSON.parse(standalone.stdout).data).toEqual({ profiles: {} });
+});
+
+it('keeps the selected test environment on upgrade and supports switching to production without entering a URL', async () => {
+  const directory = await home();
+  const test = { origin: 'https://test.example.com' };
+  const previous = JSON.stringify({ active: 'test', profiles: { test } });
+  await writeFile(join(directory, 'profiles.json'), previous);
+  const state = JSON.parse((await run(directory, 'profile', 'list')).stdout).data;
+  expect(state).toEqual({ active: 'test', profiles: { test, prod: { origin: 'https://mmos.muchenai.com' } } });
+  expect(await readFile(join(directory, 'profiles.json'), 'utf8')).toBe(previous);
+  await run(directory, 'profile', 'use', 'prod');
+  expect(JSON.parse((await run(directory, 'profile', 'list')).stdout).data.active).toBe('prod');
+  await run(directory, 'profile', 'use', 'test');
+  expect(JSON.parse((await run(directory, 'profile', 'list')).stdout).data.active).toBe('test');
+});
+
+it('never redirects an existing profile named prod to a different server', async () => {
+  const directory = await home();
+  const state = { active: 'prod', profiles: { prod: { origin: 'https://custom.example.com' } } };
+  await writeFile(join(directory, 'profiles.json'), JSON.stringify(state));
+  expect(JSON.parse((await run(directory, 'profile', 'list')).stdout).data).toEqual(state);
+});
+
+it('protects the built-in prod target and keeps the first explicitly added profile active', async () => {
+  const directory = await home();
+  const origin = 'https://test.example.com';
+  await expect(run(directory, 'profile', 'add', 'prod', '--url', origin)).rejects.toMatchObject({
+    code: 2, stdout: expect.stringContaining('PROFILE_TARGET_CHANGED'),
+  });
+  const added = await run(directory, 'profile', 'add', 'test', '--url', origin);
+  expect(JSON.parse(added.stdout).data.active).toBe('test');
+  await run(directory, 'profile', 'use', 'test');
+  const saved = JSON.parse(await readFile(join(directory, 'profiles.json'), 'utf8'));
+  expect(saved).toEqual({ active: 'test', profiles: { test: { origin } } });
+});
+
+it('rejects a malformed active selection before it can resolve to the built-in production profile', async () => {
+  const directory = await home();
+  const state = { active: ['prod'], profiles: { test: { origin: 'https://test.example.com' } } };
+  await writeFile(join(directory, 'profiles.json'), JSON.stringify(state));
+  await expect(run(directory, 'schema', '--list')).rejects.toMatchObject({
+    code: 6, stdout: expect.stringContaining('LOCAL_STATE_INVALID'),
+  });
+});
+
+it('does not turn a dangling profile selection into production access', async () => {
+  const directory = await home();
+  await writeFile(join(directory, 'profiles.json'), JSON.stringify({ active: 'prod', profiles: {} }));
+  await expect(run(directory, 'whoami')).rejects.toMatchObject({
+    code: 2, stdout: expect.stringContaining('PROFILE_REQUIRED'),
+  });
+});
+
 it('binds each cached catalog to its origin and verifies the full command definition', async () => {
   const directory = await home();
   const original = commandSpec('project.get');

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { parseCommand, catalog, catalogProfile, manifest, commandSpec, disabledHelp, filterManifest, isDownloadSpec, listScopes, mergePayload, replacementGuide, validateParams, invocationPayload } from './commands.js';
 import { MarketCatalog } from './runtime/catalog.js';
 import { CliError, result, failure, render } from './runtime/output.js';
-import { ProfileStore } from './runtime/profile.js';
+import { configDir, ProfileStore } from './runtime/profile.js';
 import { HttpClient } from './runtime/http.js';
 import { CredentialStore } from './auth/credentials.js';
 import { shortcut } from './shortcuts.js';
@@ -30,9 +30,10 @@ const skills = [
     'mmos-integration',
     'mmos-iam-audit',
 ];
+const productionOrigin = catalog ? 'https://mmos.muchenai.com' : undefined;
 const help = `mmos-cli — employee-delegated MMOS client
 
-profile add NAME --url URL | profile list | profile use NAME
+${productionOrigin ? `首次使用默认连接正式环境 prod（${productionOrigin}），已有环境保持不变。用 profile list 查看当前地址。\n` : ''}profile add NAME --url URL | profile list | profile use NAME
 auth login [--no-wait] [--scopes SCOPE_OR_PRESET,...] | auth wait [--request-id ID] | auth status | auth logout
 默认申请全部已开放的 CLI 操作（含写入和敏感读取），实际访问受账号实时权限和网页授权限制。
 仅申请普通只读权限可用 auth login --scopes all:read，限定项目查询可用 auth login --scopes project:read。
@@ -132,7 +133,7 @@ async function invoke(command, params, session) {
         process.exitCode = 12;
     return response;
 }
-const profiles = new ProfileStore();
+const profiles = new ProfileStore(configDir(), productionOrigin);
 async function run(command, selectedProfile) {
     if (command.path[0] === 'schema' && command.path[1] !== 'sync') {
         const replacements = command.flags.replacements === true;

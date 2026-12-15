@@ -8,6 +8,8 @@
 
 在沐晨市场上架后，搜索 `mmos-cli`，选择「安装 CLI 与指南」。客户端提供 Node 环境，在新对话里运行 `mmos-cli --version` 检查版本。如果电脑已全局安装同名命令，请先确认来源。市场不会覆盖无法确认来源的本地工具。试装请使用无同名命令的独立环境。
 
+从 0.2.3 起，市场版在没有个人配置时默认连接正式环境 `https://mmos.muchenai.com`（`prod`）。无需填写地址，可直接说「请帮我用普通只读权限登录 MMOS」。升级会保留已选环境，详见[连接 MMOS](#连接-mmos)。
+
 市场版保留离线帮助、版本、授权范围和 19 个技能。首次完成 MMOS 网页授权后，客户端从当前环境的 `/api/v1/assistant/commands` 获取只读 JSON，按随包命令 ID 和 SHA-256 校验后写入 `~/.mmos-cli/cache`。不同配置、服务地址和契约版本的缓存相互隔离。缓存仅含命令定义，所有可执行代码都在市场目录内。
 
 沿用已有登录或升级后遇到 `SCHEMA_REQUIRED`，运行 `mmos-cli schema sync`。如果返回 `CONTRACT_MISMATCH`，核对服务地址和客户端版本。同步失败保留原缓存。清单就绪后，查询参数和 `--dry-run` 无需联网。发布和版本维护见[沐晨市场发布手册](market/README.md)。
@@ -21,7 +23,7 @@ git clone https://github.com/muchenai/mmos-cli.git
 cd mmos-cli
 pnpm install --frozen-lockfile
 pnpm pack
-npm install --global ./mmos-cli-0.2.2.tgz
+npm install --global ./mmos-cli-0.2.3.tgz
 mmos-cli --version
 ```
 
@@ -44,11 +46,13 @@ mmos-cli project get --id 7 --dry-run
 
 ## 连接 MMOS
 
-把示例地址替换为所在环境的 HTTPS 地址。仅本机回环地址允许使用 HTTP。登录后，按终端提示打开网页并核对确认码。
+用 `mmos-cli profile list` 查看当前环境，核对 `active` 对应的 `origin`。市场版新用户直接执行下方登录命令。若之前已选测试环境，需要切回正式站时，先确认 `prod` 对应 `https://mmos.muchenai.com`，再执行 `mmos-cli profile use prod`。同名的已有配置不会被覆盖。
+
+仅独立安装包首次使用或添加其他环境时需要配置地址。执行 `mmos-cli profile add work --url https://mmos.muchenai.com` 和 `mmos-cli profile use work`，按需替换环境名与地址。仅本机回环地址允许使用 HTTP。各环境分别授权。
+
+登录时按终端提示打开网页并核对确认码。
 
 ```sh
-mmos-cli profile add work --url https://mmos.example.com
-mmos-cli profile use work
 mmos-cli auth login --scopes all:read
 mmos-cli whoami
 mmos-cli project list --limit 20

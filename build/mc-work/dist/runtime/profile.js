@@ -43,36 +43,48 @@ export async function readJson(path, fallback) {
 }
 export class ProfileStore {
     directory;
-    constructor(directory = configDir()) {
+    productionOrigin;
+    constructor(directory = configDir(), productionOrigin) {
         this.directory = directory;
+        this.productionOrigin = productionOrigin;
     }
-    async load() {
-        const raw = await readJson(join(this.directory, 'profiles.json'), MISSING);
-        if (raw === MISSING)
-            return { profiles: {} };
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.profiles !== 'object' || !raw.profiles || Array.isArray(raw.profiles)) {
+    async load(includeProduction = true) {
+        const raw = await readJson(join(this.directory, 'profiles.json'), { profiles: {} });
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+            !('profiles' in raw) || !raw.profiles || typeof raw.profiles !== 'object' || Array.isArray(raw.profiles) ||
+            ('active' in raw && typeof raw.active !== 'string')) {
             throw new CliError('LOCAL_STATE_INVALID', 6);
         }
-        return raw;
+        const state = raw;
+        // Offer production without changing an existing target or persisting a default on read.
+        if (includeProduction && this.productionOrigin && !Object.hasOwn(state.profiles, 'prod') && state.active !== 'prod') {
+            if (state.active === undefined && !Object.keys(state.profiles).length)
+                state.active = 'prod';
+            state.profiles.prod = { origin: this.productionOrigin };
+        }
+        return state;
+    }
+    async save(state) {
+        await mkdir(this.directory, { recursive: true, mode: 0o700 });
+        await atomicJson(join(this.directory, 'profiles.json'), state);
     }
     async add(name, origin) {
         if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name))
             throw new CliError('INVALID_PROFILE_NAME');
         origin = normalizeOrigin(origin);
-        const state = await this.load();
+        const state = await this.load(name === 'prod');
         if (Object.hasOwn(state.profiles, name) && state.profiles[name].origin !== origin)
             throw new CliError('PROFILE_TARGET_CHANGED', 2, 'Create a new profile and pair this target');
         state.profiles[name] = { origin };
         state.active ??= name;
-        await mkdir(this.directory, { recursive: true, mode: 0o700 });
-        await atomicJson(join(this.directory, 'profiles.json'), state);
+        await this.save(state);
     }
     async use(name) {
-        const state = await this.load();
+        const state = await this.load(name === 'prod');
         if (!Object.hasOwn(state.profiles, name))
             throw new CliError('PROFILE_NOT_FOUND');
         state.active = name;
-        await atomicJson(join(this.directory, 'profiles.json'), state);
+        await this.save(state);
     }
     async select(name) {
         const state = await this.load();

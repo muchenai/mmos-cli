@@ -16,9 +16,12 @@ function mismatch() {
 // Only accept the exact definitions reviewed at build time. New server commands
 // cannot change the client's flags, confirmation requirements or login scopes.
 function verify(commands, index) {
-    if (!Array.isArray(commands) || commands.length !== index.ids.length ||
-        catalogHash(commands) !== index.sha256)
+    if (!Array.isArray(commands) || commands.length !== index.ids.length)
         throw mismatch();
+    const sha256 = catalogHash(commands);
+    if (sha256 !== index.sha256 && !index.compatibleSha256?.includes(sha256))
+        throw mismatch();
+    return { commands: commands, sha256 };
 }
 export class MarketCatalog {
     index;
@@ -32,8 +35,7 @@ export class MarketCatalog {
         const commands = await readJson(this.path, undefined);
         if (commands === undefined)
             throw new CliError('SCHEMA_REQUIRED', 3, '请先登录，已登录可运行 mmos-cli schema sync');
-        verify(commands, this.index);
-        return commands;
+        return verify(commands, this.index).commands;
     }
     async sync(session) {
         const { data } = await session.request('/api/v1/assistant/commands');
@@ -46,10 +48,9 @@ export class MarketCatalog {
                 throw mismatch();
             byId.set(spec.command_id, spec);
         }
-        const commands = this.index.ids.map(id => byId.get(id));
-        verify(commands, this.index);
+        const { commands, sha256 } = verify(this.index.ids.map(id => byId.get(id)), this.index);
         await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
         await atomicJson(this.path, commands);
-        return result({ count: commands.length, sha256: this.index.sha256 });
+        return result({ count: commands.length, sha256 });
     }
 }

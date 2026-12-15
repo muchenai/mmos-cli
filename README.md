@@ -23,7 +23,7 @@ git clone https://github.com/muchenai/mmos-cli.git
 cd mmos-cli
 pnpm install --frozen-lockfile
 pnpm pack
-npm install --global ./mmos-cli-0.2.3.tgz
+npm install --global ./mmos-cli-0.2.4.tgz
 mmos-cli --version
 ```
 

@@ -255,9 +255,10 @@ async function run(command, selectedProfile) {
             return result(await session.downloadCommand(command.id, command.params, active.operation_revision, command.flags.output, command.flags.overwrite === true));
         }
         if (active.transport === 'multipart') {
+            const idempotencyKey = String(invocationPayload(command, command.params).idempotency_key);
             if (command.id === 'file.upload')
-                return session.upload(command.params, String(command.flags['idempotency-key']));
-            return session.uploadCommand(command.id, command.params, String(command.flags['idempotency-key']));
+                return session.upload(command.params, idempotencyKey);
+            return session.uploadCommand(command.id, command.params, idempotencyKey);
         }
         return invoke(command, command.params, session);
     }

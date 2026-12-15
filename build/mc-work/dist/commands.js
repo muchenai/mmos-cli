@@ -519,9 +519,6 @@ export function parseCommand(argv) {
     const params = {};
     if (id && key !== 'operation plan') {
         const active = commandSpec(id);
-        if (active.transport === 'multipart' && flags.data !== undefined) {
-            throw new CliError('MULTIPART_REQUIRED', 2, 'Use multipart upload flags with --file PATH --idempotency-key KEY');
-        }
         const properties = active.input_schema.properties;
         allowed = ['data', 'dry-run', ...Object.keys(properties).map(prop => prop.replaceAll('_', '-'))];
         if (active.pagination_mode === 'offset')
@@ -731,10 +728,12 @@ export function mergePayload(command, payload) {
         throw new CliError('INVALID_PARAMS');
     if (containsNullByte(payload))
         throw new CliError('INVALID_PARAMETER', 2, 'Parameters must not contain NUL bytes');
+    const allowFlagOverride = commandSpec(command.id).transport === 'multipart';
     const merged = { ...payload };
     for (const [key, value] of Object.entries(command.params)) {
-        if (Object.hasOwn(merged, key) && !isDeepStrictEqual(merged[key], value))
+        if (!allowFlagOverride && Object.hasOwn(merged, key) && !isDeepStrictEqual(merged[key], value)) {
             throw new CliError('PARAMETER_CONFLICT', 2, `Conflicting parameter ${key}`);
+        }
         merged[key] = value;
     }
     validateParams(command.id, merged);

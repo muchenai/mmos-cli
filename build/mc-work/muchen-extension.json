@@ -2,7 +2,7 @@
   "kind": "cli",
   "name": "mmos-cli",
   "description": "MMOS 经营管理工具。按员工授权查询和办理项目、审批、财务、人事等业务。",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "cli": {
     "command": "mmos-cli",
     "entry": "dist/main.js",

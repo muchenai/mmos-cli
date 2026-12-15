@@ -9,6 +9,7 @@ import { atomicJson, readJson } from './profile.js';
 export interface CatalogIndex {
   ids: string[];
   sha256: string;
+  compatibleSha256?: string[];
   disabledHelp: string;
 }
 
@@ -27,9 +28,11 @@ function mismatch() {
 
 // Only accept the exact definitions reviewed at build time. New server commands
 // cannot change the client's flags, confirmation requirements or login scopes.
-function verify(commands: unknown, index: CatalogIndex): asserts commands is CommandSpec[] {
-  if (!Array.isArray(commands) || commands.length !== index.ids.length ||
-      catalogHash(commands) !== index.sha256) throw mismatch();
+function verify(commands: unknown, index: CatalogIndex) {
+  if (!Array.isArray(commands) || commands.length !== index.ids.length) throw mismatch();
+  const sha256 = catalogHash(commands);
+  if (sha256 !== index.sha256 && !index.compatibleSha256?.includes(sha256)) throw mismatch();
+  return { commands: commands as CommandSpec[], sha256 };
 }
 
 export class MarketCatalog {
@@ -43,8 +46,7 @@ export class MarketCatalog {
   async read() {
     const commands = await readJson<unknown>(this.path, undefined);
     if (commands === undefined) throw new CliError('SCHEMA_REQUIRED', 3, '请先登录，已登录可运行 mmos-cli schema sync');
-    verify(commands, this.index);
-    return commands;
+    return verify(commands, this.index).commands;
   }
 
   async sync(session: Session) {
@@ -56,10 +58,9 @@ export class MarketCatalog {
           typeof spec.command_id !== 'string' || byId.has(spec.command_id)) throw mismatch();
       byId.set(spec.command_id, spec);
     }
-    const commands = this.index.ids.map(id => byId.get(id));
-    verify(commands, this.index);
+    const { commands, sha256 } = verify(this.index.ids.map(id => byId.get(id)), this.index);
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     await atomicJson(this.path, commands);
-    return result({ count: commands.length, sha256: this.index.sha256 });
+    return result({ count: commands.length, sha256 });
   }
 }

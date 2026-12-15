@@ -9,7 +9,7 @@ For ordinary queries, run `mmos-cli auth login --scopes all:read --no-wait`. Use
 Finish with `mmos-cli auth wait --request-id ID`. Credentials use OS secure storage (Windows CurrentUser DPAPI, macOS Keychain, or Linux Secret Service via `secret-tool`); authentication fails closed if no OS secure backend is available and never downgrades to plaintext files.
 Use JSON output for automation. Preserve request IDs when reporting failures. Never print or copy credential files.
 Use `--dry-run` for local parameter validation. It makes no network request.
-Use `call ID --data @file.json` or `--data -` for JSON input. Conflicting flags and payload values fail.
+Use `call ID --data @file.json` or `--data -` for JSON input. For multipart uploads, explicit flags (including `--file`) override JSON fields. Other commands reject conflicting values.
 For `file.upload`, use multipart flags with either `file upload` or `call file.upload`. Supply `--project-id ID --purpose PURPOSE --file PATH --idempotency-key KEY`. Include `file:write` if restricting login with `--scopes`.
 Employee permissions and object visibility are checked by the server on every call.
 If a pairing or refresh response is lost, run auth login again. Logout revokes the current grant remotely.

@@ -18,6 +18,15 @@ const { commands, ...metadata } = manifest;
 const ids = commands.map(command => command.command_id);
 if (!ids.length || new Set(ids).size !== ids.length) throw new Error('Invalid command IDs');
 const catalog = { ids, sha256: catalogHash(commands), disabledHelp };
+// MMOS2.0 fb7a4b25 and the previous three snapshots only differ in output schemas.
+// Pin full hashes to this contract so a future sync cannot inherit compatibility silently.
+if (catalog.sha256 === 'e7c11d7e4360d4c68c32caaec704b94edf5afe8c21343436e6877489a9339e15') {
+  catalog.compatibleSha256 = [
+    '9d62d7d0fb478cac7985ce54ed275a205a191bc1142204ce13f6ba9198335832', // 94989c1e
+    '0981dde8f0d2a15d747593298b81a7a9b4f7aa151f1fcb8347fb194dc829df78', // fea7bd54
+    'b1054255f1b154a4b663852f593ac1358241f7a8a9b0429ffd868c1eaf08d05f', // 9720f131
+  ];
+}
 const files = new Map([
   ['muchen-extension.json', JSON.stringify(extension, null, 2) + '\n'],
   ['SKILL.md', `---\nname: ${name}\ndescription: ${description}\n---\n\n${await read('market/guide.md')}`],

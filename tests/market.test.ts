@@ -137,6 +137,25 @@ it('binds each cached catalog to its origin and verifies the full command defini
   expect(await one.read()).toEqual([command]);
 });
 
+it('accepts only explicitly reviewed earlier catalogs and reports the hash actually cached', async () => {
+  const directory = await home();
+  const current = commandSpec('project.get');
+  const prior = { ...current, output_schema: { type: 'object', properties: {} } };
+  const priorHash = catalogHash([prior]);
+  const index = {
+    ids: [current.command_id], sha256: catalogHash([current]), disabledHelp: '', compatibleSha256: [priorHash],
+  };
+  const origin = 'https://work.example.com';
+  const cache = new MarketCatalog(index, directory, 'work', origin);
+  const session = new Session(new HttpClient(origin), new CredentialStore(directory, 'work', origin));
+  const request = vi.spyOn(session, 'request').mockResolvedValue(result({ contract_version: '1', commands: [prior] }));
+  expect((await cache.sync(session)).data).toEqual({ count: 1, sha256: priorHash });
+  expect(await cache.read()).toEqual([prior]);
+  request.mockResolvedValue(result({ contract_version: '1', commands: [{ ...prior, scope: 'other:read' }] }));
+  await expect(cache.sync(session)).rejects.toMatchObject({ code: 'CONTRACT_MISMATCH' });
+  expect(await cache.read()).toEqual([prior]);
+});
+
 it.runIf(process.platform === 'win32')('syncs only authenticated matching data and isolates offline validation by profile', async () => {
   const directory = await home();
   let requests = 0;

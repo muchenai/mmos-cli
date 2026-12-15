@@ -1,0 +1,42 @@
+name: CLI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify:static
+      - if: runner.os == 'Windows'
+        run: pnpm test
+      - if: runner.os == 'Linux'
+        run: pnpm test:portable
+      - name: Install the tarball outside the checkout
+        if: runner.os == 'Linux'
+        run: |
+          pnpm pack --pack-destination "$RUNNER_TEMP"
+          cd "$(mktemp -d)"
+          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/mmos-cli-*.tgz
+          ./node_modules/.bin/mmos-cli --version
+          ./node_modules/.bin/mmos-cli schema project.get
+          ./node_modules/.bin/mmos-cli skills read mmos-shared > /dev/null
+          ./node_modules/.bin/mmos-cli project get --id 7 --dry-run

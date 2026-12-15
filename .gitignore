@@ -1,5 +1,6 @@
 node_modules/
 dist/
+!/build/mc-work/dist/
 coverage/
 *.tgz
 *.log

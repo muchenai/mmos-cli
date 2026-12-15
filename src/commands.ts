@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CliError } from './runtime/output.js';
+import type { CatalogIndex } from './runtime/catalog.js';
 
 export interface Field {
   $ref?: string;
@@ -87,7 +88,8 @@ export interface Manifest {
   commands: CommandSpec[];
 }
 const manifestUrl = new URL('./manifest.json', import.meta.url);
-export const manifest = JSON.parse(readFileSync(manifestUrl, 'utf8')) as Manifest;
+// Only the MC Work distribution loads command schemas from a verified per-profile cache.
+export const { catalog, ...manifest }: Manifest & { catalog?: CatalogIndex } = JSON.parse(readFileSync(manifestUrl, 'utf8'));
 
 export function commandSpec(id: string): CommandSpec {
   const spec = manifest.commands.find(command => command.command_id === id);
@@ -104,6 +106,10 @@ export function disabledHint(spec: CommandSpec): string {
     ? `${reason} 正式入口：${spec.replacement_commands.join('、')}。查看新参数：mmos-cli schema ${spec.command_id} --replacements`
     : reason;
 }
+
+export const disabledHelp = catalog?.disabledHelp ?? manifest.commands
+  .filter(spec => spec.availability === 'not_enabled')
+  .map(spec => `${spec.command_id} — ${disabledHint(spec)}`).join('\n');
 
 export function replacementGuide(specs: CommandSpec[]) {
   const items = [];
@@ -139,7 +145,7 @@ export function expandRequestedScopes(requested?: string[]): string[] {
     return enabled.map(item => item.scope);
   }
   const presets = new Map((manifest.scope_presets ?? []).map(preset => [preset.name, preset.scopes]));
-  const known = new Set(manifest.commands.map(command => command.scope));
+  const known = new Set(catalog ? manifest.scopes?.map(item => item.scope) : manifest.commands.map(command => command.scope));
   const expanded: string[] = [];
   for (const raw of requested) {
     const token = raw.trim();
@@ -362,6 +368,15 @@ function extractLeadingPath(argv: string[]): { path: string[]; hasHelp: boolean;
     break;
   }
   return { path, hasHelp, hasTopLevelVersion };
+}
+
+export function catalogProfile(argv: string[]) {
+  if (!catalog) return null;
+  const { path, hasHelp, hasTopLevelVersion } = extractLeadingPath(argv);
+  if (hasHelp || hasTopLevelVersion ||
+      ['auth', 'profile', 'skills', 'scopes', 'whoami', 'doctor', 'capabilities'].includes(path[0]) ||
+      path.join(' ') === 'schema sync') return null;
+  return { name: findOptionValue(argv, 'profile') };
 }
 
 function findOptionValue(argv: string[], optionName: string): string | undefined {
@@ -619,6 +634,7 @@ export function parseCommand(argv: string[]): Parsed {
         params.pm_id = Number(flags['pm-id']);
       }
     } else if (key === 'work +today' && path.length === 2) { /* no arguments */ }
+    else if (catalog && key === 'schema sync' && path.length === 2) { /* no command flags */ }
     else if (path[0] === 'schema' && path.length <= 2) {
       allowed = ['domain', 'search', 'list', 'replacements'];
       if (path[1]) commandSpec(path[1]);

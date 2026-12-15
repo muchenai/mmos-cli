@@ -2,22 +2,34 @@
 
 `@mmos/cli` 提供 `mmos-cli` 命令。这个仓库包含 TypeScript 客户端、命令清单、内置技能和测试。构建和离线查询只需要本仓库。登录和业务操作需要已启用 CLI 的 MMOS 服务，网页授权、权限校验和业务处理由服务端负责。
 
-## 安装
+## MC Work 安装
 
-使用 Node.js 22 或更新版本。开发和 CI 使用 Node.js 22.22.2 和 pnpm 10.27.0。有仓库读取权限的用户可以从源码打包安装。
+维护者可在沐晨市场选择「CLI 工具 → 从 Git 导入」，填写 `https://github.com/muchenai/mmos-cli.git`、分支 `main` 和子目录 [`build/mc-work`](build/mc-work)。该目录已包含可运行的程序和指南。公开仓库不授予任何 MMOS 业务权限。
+
+在沐晨市场上架后，搜索 `mmos-cli`，选择「安装 CLI 与指南」。客户端提供 Node 环境，在新对话里运行 `mmos-cli --version` 检查版本。如果电脑已全局安装同名命令，请先确认来源。市场不会覆盖无法确认来源的本地工具。试装请使用无同名命令的独立环境。
+
+市场版保留离线帮助、版本、授权范围和 19 个技能。首次完成 MMOS 网页授权后，客户端从当前环境的 `/api/v1/assistant/commands` 获取只读 JSON，按随包命令 ID 和 SHA-256 校验后写入 `~/.mmos-cli/cache`。不同配置、服务地址和契约版本的缓存相互隔离。缓存仅含命令定义，所有可执行代码都在市场目录内。
+
+沿用已有登录或升级后遇到 `SCHEMA_REQUIRED`，运行 `mmos-cli schema sync`。如果返回 `CONTRACT_MISMATCH`，核对服务地址和客户端版本。同步失败保留原缓存。清单就绪后，查询参数和 `--dry-run` 无需联网。发布和版本维护见[沐晨市场发布手册](market/README.md)。
+
+## 独立安装包
+
+使用 Node.js 22 或更新版本。开发和 CI 使用 Node.js 22.22.2 和 pnpm 10.27.0。可从源码打包安装。
 
 ```sh
 git clone https://github.com/muchenai/mmos-cli.git
 cd mmos-cli
 pnpm install --frozen-lockfile
 pnpm pack
-npm install --global ./mmos-cli-0.2.1.tgz
+npm install --global ./mmos-cli-0.2.2.tgz
 mmos-cli --version
 ```
 
 已有安装包时只需运行最后两条命令。安装包包含命令清单和技能，无第三方运行时依赖。Windows PowerShell 限制脚本执行时可使用 `mmos-cli.cmd`。
 
 ## 离线试用
+
+普通安装包直接运行以下命令。市场版首次使用请先完成下方的「连接 MMOS」。
 
 ```sh
 mmos-cli --help
@@ -57,7 +69,7 @@ pnpm build
 node dist/main.js --help
 ```
 
-Windows 使用 `pnpm test` 运行完整套件，包含真实 DPAPI 和本机 HTTP 服务测试。Linux 和 macOS 使用 `pnpm test:portable`，跳过依赖 Windows 凭据存储的两个测试文件。CI 还会在源码目录外离线安装打包产物并运行命令。
+Windows 使用 `pnpm test` 运行完整套件，包含真实 DPAPI 和本机 HTTP 服务测试。Linux 和 macOS 使用 `pnpm test:portable`，跳过依赖 Windows 凭据存储的用例。两条命令都会构建并检查市场目录，CI 还会在源码目录外离线安装普通包。
 
 ## 更新服务端契约
 

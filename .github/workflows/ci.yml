@@ -30,6 +30,15 @@ jobs:
         run: pnpm test
       - if: runner.os == 'Linux'
         run: pnpm test:portable
+      - name: Check committed MC Work files against the build
+        shell: bash
+        run: |
+          changes=$(git status --porcelain --untracked-files=all -- build/mc-work)
+          if [ -n "$changes" ]; then
+            echo "Run pnpm build:market and commit the updated build/mc-work directory."
+            echo "$changes"
+            exit 1
+          fi
       - name: Install the tarball outside the checkout
         if: runner.os == 'Linux'
         run: |

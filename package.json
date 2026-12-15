@@ -1,6 +1,6 @@
 {
   "name": "@mmos/cli",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Employee-delegated command-line client for MMOS",
   "repository": "github:muchenai/mmos-cli",
   "packageManager": "pnpm@10.27.0",
@@ -11,13 +11,14 @@
   "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/bundle.mjs",
+    "build:market": "pnpm build && node scripts/market.mjs",
     "prepack": "npm run build",
     "contracts:sync": "node scripts/sync-contracts.mjs",
     "verify:static": "pnpm lint && pnpm typecheck",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "test": "pnpm build && vitest run",
-    "test:portable": "pnpm build && vitest run --exclude tests/auth.test.ts --exclude tests/integration.test.ts"
+    "test": "pnpm build:market && vitest run",
+    "test:portable": "pnpm build:market && vitest run --exclude tests/auth.test.ts --exclude tests/integration.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

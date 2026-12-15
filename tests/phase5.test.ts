@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { commandSpec, filterManifest, manifest, parseCommand } from '../src/commands.js';
@@ -56,7 +57,8 @@ describe('Phase 5 Integration, Feishu, IAM, Audit & CLI release contracts', () =
 
   it('identifies the account-scope release and explains how to request read-only access', async () => {
     const { stdout } = await execute(process.execPath, [entry, '--version']);
-    expect(stdout.trim()).toBe('0.2.1');
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(stdout.trim()).toBe(pkg.version);
     const help = await execute(process.execPath, [entry, '--help']);
     expect(help.stdout).toContain('账号实时权限');
     expect(help.stdout).toContain('--scopes all:read');

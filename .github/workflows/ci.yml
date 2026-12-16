@@ -44,7 +44,7 @@ jobs:
         run: |
           pnpm pack --pack-destination "$RUNNER_TEMP"
           cd "$(mktemp -d)"
-          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/mmos-cli-*.tgz
+          npm install --offline --ignore-scripts --no-audit --no-fund "$RUNNER_TEMP"/muchenai-mmos-cli-*.tgz
           ./node_modules/.bin/mmos-cli --version
           ./node_modules/.bin/mmos-cli schema project.get
           ./node_modules/.bin/mmos-cli skills read mmos-shared > /dev/null

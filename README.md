@@ -1,6 +1,18 @@
 # MMOS CLI
 
-`@mmos/cli` 提供 `mmos-cli` 命令。这个仓库包含 TypeScript 客户端、命令清单、内置技能和测试。构建和离线查询只需要本仓库。登录和业务操作需要已启用 CLI 的 MMOS 服务，网页授权、权限校验和业务处理由服务端负责。
+`@muchenai/mmos-cli` 提供 `mmos-cli` 命令。这个仓库包含 TypeScript 客户端、命令清单、内置技能和测试。构建和离线查询只需要本仓库。登录和业务操作需要已启用 CLI 的 MMOS 服务，网页授权、权限校验和业务处理由服务端负责。
+
+## 通过 npm 安装
+
+使用 Node.js 22 或更新版本。在终端中安装或升级到最新版。
+
+```sh
+npm install --global @muchenai/mmos-cli
+mmos-cli --version
+mmos-cli profile list
+```
+
+首次使用 npm 版时，按[连接 MMOS](#连接-mmos)配置服务地址并完成网页授权。若已通过 MC Work 安装同名命令，请先核对命令来源，避免重复安装。
 
 ## MC Work 安装
 
@@ -23,7 +35,7 @@ git clone https://github.com/muchenai/mmos-cli.git
 cd mmos-cli
 pnpm install --frozen-lockfile
 pnpm pack
-npm install --global ./mmos-cli-0.2.5.tgz
+npm install --global ./muchenai-mmos-cli-0.2.5.tgz
 mmos-cli --version
 ```
 

@@ -85,7 +85,12 @@ export class Session {
         try {
           const cancelled = await this.http.request<{ cancelled: boolean }>(`${base}/device-requests/${encodeURIComponent(previous.pending.id)}/cancel`, { device_secret: previous.pending.device_secret });
           if (cancelled.data?.cancelled !== true) throw new CliError('PROTOCOL_MISMATCH', 6);
-        } catch { throw new CliError('PAIRING_CANCEL_FAILED', 6, `Previous pairing could not be cancelled. Review and revoke devices at ${this.http.origin}/cli/devices. Local pending credentials were retained at ${this.store.path}`); }
+        } catch (cancelError) {
+          const detail = cancelError instanceof CliError
+            ? ` (${cancelError.code}${cancelError.envelope?.error?.http_status ? ` HTTP ${cancelError.envelope.error.http_status}` : ''})`
+            : '';
+          throw new CliError('PAIRING_CANCEL_FAILED', 6, `Previous pairing could not be cancelled${detail}. Review and revoke devices at ${this.http.origin}/cli/devices. Local pending credentials were retained at ${this.store.path}`);
+        }
       }
       if (liveGrant && previous?.repair_required && !previous.auth_invalid && previous.tokens) {
         if (recovery?.previous_grant_id && recovery.previous_grant_id !== previous.tokens.grant_id) throw new CliError('RECOVERY_REVIEW_REQUIRED', 3, `Review previous grants at ${this.http.origin}/cli/devices before replacing local recovery state at ${this.store.path}`);
@@ -125,11 +130,34 @@ export class Session {
           await this.store.save(state);
           return { ...response, data: { authenticated: true, instance_id: state.instance_id, grant_id: state.tokens.grant_id, ...recoveryInfo(state, this.http.origin) } };
         } catch (error) {
-          if (!(error instanceof CliError) || !['AUTHORIZATION_PENDING', 'SLOW_DOWN'].includes(error.code)) throw new CliError('REPAIR_REQUIRED', 3, 'Pairing ended or its result was lost. Run auth login again');
-          if (error.code === 'SLOW_DOWN') device.interval = Math.min(60, device.interval + 5);
-          device.next_poll_at = Date.now() + Math.max(2, device.interval) * 1000;
-          state.repair_required = false;
-          await this.store.save(state);
+          if (error instanceof CliError && ['AUTHORIZATION_PENDING', 'SLOW_DOWN'].includes(error.code)) {
+            if (error.code === 'SLOW_DOWN') device.interval = Math.min(60, device.interval + 5);
+            device.next_poll_at = Date.now() + Math.max(2, device.interval) * 1000;
+            state.repair_required = false;
+            await this.store.save(state);
+            continue;
+          }
+          const detail = error instanceof CliError ? error.envelope?.error : undefined;
+          const httpStatus = detail?.http_status;
+          const isTrustedTerminal4xx =
+            error instanceof CliError &&
+            error.envelope?.ok === false &&
+            detail !== undefined &&
+            typeof httpStatus === 'number' &&
+            httpStatus >= 400 &&
+            httpStatus < 500 &&
+            detail.type !== 'gateway_error' &&
+            detail.type !== 'protocol_error' &&
+            error.code !== 'EXECUTION_OUTCOME_UNKNOWN';
+          if (isTrustedTerminal4xx) {
+            state.repair_required = false;
+            if (['AUTHORIZATION_DENIED', 'PAIRING_DENIED', 'PAIRING_EXPIRED', 'PAIRING_CANCELLED', 'REQUEST_EXPIRED', 'REQUEST_CANCELLED', 'NOT_FOUND'].includes(error.code)) {
+              delete state.pending;
+            }
+            await this.store.save(state);
+            throw error;
+          }
+          throw new CliError('REPAIR_REQUIRED', 3, 'Pairing ended or its result was lost. Run auth login again');
         }
       }
       throw new CliError('PAIRING_EXPIRED', 3);

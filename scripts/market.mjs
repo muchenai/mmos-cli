@@ -1,8 +1,14 @@
-import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { BUNDLED_SKILLS, disabledHelp, manifest } from '../dist/commands.js';
 import { catalogHash } from '../dist/runtime/catalog.js';
+
+const MAX_FILES = 200;
+const MAX_BYTES = 4_194_304;
+const MAX_CHARS = 400_000;
+const cleanDist = process.argv.includes('--clean-dist');
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'build', 'mc-work');
@@ -25,11 +31,47 @@ const files = new Map([
   ['dist/manifest.json', JSON.stringify({ ...metadata, catalog, commands: [] })],
 ]);
 
+function formatMarketJs(sourcePath, code) {
+  const shebang = code.startsWith('#!') ? code.slice(0, code.indexOf('\n') + 1) : '';
+  const body = shebang ? code.slice(shebang.length) : code;
+  const result = ts.transpileModule(body, {
+    fileName: sourcePath,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2023,
+      module: ts.ModuleKind.ESNext,
+      newLine: ts.NewLineKind.LineFeed,
+      removeComments: true,
+    },
+  });
+  const text = result.outputText.replaceAll('\r\n', '\n');
+  const sourceFile = ts.createSourceFile(sourcePath, text, ts.ScriptTarget.ES2023, false, ts.ScriptKind.JS);
+  const protectedLines = new Set();
+  const markTemplate = node => {
+    if (
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line;
+      const endLine = sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line;
+      for (let line = startLine + 1; line <= endLine; line++) protectedLines.add(line);
+    }
+    ts.forEachChild(node, markTemplate);
+  };
+  markTemplate(sourceFile);
+  const compacted = text
+    .split('\n')
+    .map((line, index) => (protectedLines.has(index) ? line : line.replace(/^( +)/, spaces => ' '.repeat(Math.ceil(spaces.length / 2)))))
+    .join('\n');
+  return shebang + compacted;
+}
+
 // Select compiled sources, not stale dist files, declarations or the developer's local settings.
 for (const source of await readdir(join(root, 'src'), { recursive: true })) {
   if (!source.endsWith('.ts') || source.endsWith('.d.ts')) continue;
   const target = 'dist/' + source.replaceAll('\\', '/').replace(/\.ts$/, '.js');
-  files.set(target, await read(target));
+  files.set(target, formatMarketJs(target, await read(target)));
 }
 const diskSkills = (await readdir(join(root, 'skills'), { withFileTypes: true }))
   .filter(entry => entry.isDirectory())
@@ -61,20 +103,32 @@ for (const [path, content] of files) {
   bytes += length;
   chars += content.length;
 }
-if (files.size > 200 || bytes > 4_194_304 || chars > 400_000) {
+if (files.size > MAX_FILES || bytes > MAX_BYTES || chars > MAX_CHARS) {
   throw new Error(`Market limits exceeded: ${files.size} files, ${bytes} bytes, ${chars} characters`);
 }
 
 // Refuse stray files in the upload directory instead of publishing or deleting them.
+// With --clean-dist, only obsolete compiled dist/*.js files are pruned after verifying no symlinks exist.
 await mkdir(output, { recursive: true });
 if ((await lstat(output)).isSymbolicLink()) throw new Error('Unsafe market output path');
 for (const item of await readdir(output, { recursive: true, withFileTypes: true })) {
   const path = join(item.parentPath, item.name).slice(output.length + 1).replaceAll('\\', '/');
-  if (item.isSymbolicLink() || (!item.isDirectory() && !files.has(path))) throw new Error(`Unexpected market file: ${path}`);
+  if (item.isSymbolicLink()) throw new Error(`Unexpected market symlink: ${path}`);
+  if (!item.isDirectory() && !files.has(path)) {
+    if (cleanDist && path.startsWith('dist/') && path.endsWith('.js')) {
+      await unlink(join(item.parentPath, item.name));
+      continue;
+    }
+    throw new Error(`Unexpected market file: ${path}`);
+  }
 }
 for (const [path, content] of files) {
   const destination = join(output, path);
   await mkdir(dirname(destination), { recursive: true });
   await writeFile(destination, content);
 }
-console.log(`MC Work ${version}: ${files.size} files, ${bytes} bytes, ${chars} characters — ${output}`);
+const pct = ((chars / MAX_CHARS) * 100).toFixed(1);
+console.log(`MC Work ${version}: ${files.size} files, ${bytes} bytes, ${chars} characters (${pct}% of ${MAX_CHARS}) — ${output}`);
+if (chars > MAX_CHARS * 0.9) {
+  console.warn(`WARNING: Market character usage is ${pct}% of the ${MAX_CHARS} limit.`);
+}

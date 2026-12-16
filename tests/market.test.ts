@@ -257,3 +257,70 @@ it('runs unauthenticated doctor in market distribution without writing files or 
     });
   } finally { server.close(); }
 });
+
+it.runIf(process.platform === 'win32')('reports structured schema_synced status in market auth wait output when sync succeeds or fails', async () => {
+  const directory = await home();
+  let syncBody: unknown = result(manifest);
+  const future = new Date(Date.now() + 120_000).toISOString();
+  const server = createServer((req, res) => {
+    if (req.url === '/api/v1/iam/cli/device-requests/req-1/token') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(result({
+        instance_id: 'server',
+        grant_id: 'grant-1',
+        access_token: 'access-1',
+        refresh_token: 'refresh-1',
+        access_expires_at: future,
+        refresh_expires_at: future,
+        grant_expires_at: future,
+      })));
+      return;
+    }
+    if (req.url === '/api/v1/assistant/commands') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(syncBody));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address() as { port: number };
+    const origin = `http://127.0.0.1:${address.port}`;
+    await run(directory, 'profile', 'add', 'one', '--url', origin);
+    const store = new CredentialStore(directory, 'one', origin);
+    const pendingState = {
+      origin,
+      instance_id: 'server',
+      pending: {
+        id: 'req-1',
+        instance_id: 'server',
+        device_secret: 'dev-secret',
+        interval: 1,
+        next_poll_at: 0,
+        verification_code: 'CODE',
+        verification_uri: '/cli/authorize',
+        expires_at: future,
+        device_name: 'cli',
+        scopes: ['project:read'],
+        status: 'PENDING',
+        object_scope: 'all',
+      },
+    };
+    await store.save(pendingState);
+    const okWait = await run(directory, 'auth', 'wait', '--request-id=req-1');
+    expect(JSON.parse(okWait.stdout).data).toMatchObject({ authenticated: true, schema_synced: true });
+
+    // Subcommand --help also works offline once market cache is synced.
+    const subHelp = await run(directory, 'output', 'jobs', 'get', '--help');
+    expect(subHelp.stdout).toContain('Alias: --id -> --job-id');
+
+    // When catalog sync mismatches, wait still succeeds with schema_synced: false and error code.
+    syncBody = result({ ...manifest, commands: [] });
+    await store.save(pendingState);
+    const failSyncWait = await run(directory, 'auth', 'wait', '--request-id=req-1');
+    expect(JSON.parse(failSyncWait.stdout).data).toMatchObject({
+      authenticated: true,
+      schema_synced: false,
+      schema_sync_error: 'CONTRACT_MISMATCH',
+    });
+  } finally { server.close(); }
+});

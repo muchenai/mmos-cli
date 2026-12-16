@@ -1,7 +1,7 @@
 import { CredentialStore, type Credentials } from '../auth/credentials.js';
 import { Session } from '../auth/session.js';
 import { MarketCatalog, type CatalogIndex } from './catalog.js';
-import { HttpClient } from './http.js';
+import { hasProxyEnv, HttpClient } from './http.js';
 import { CliError, result, type Envelope } from './output.js';
 import type { ProfileStore } from './profile.js';
 
@@ -39,6 +39,8 @@ export interface DoctorSchemaCacheState {
   error_code?: string;
 }
 
+export type DoctorSecureStoreStatus = 'available' | 'unavailable' | 'unsupported' | 'error' | 'skipped';
+
 export interface DoctorReport {
   profile: string | null;
   origin: string | null;
@@ -48,6 +50,9 @@ export interface DoctorReport {
   platform: NodeJS.Platform;
   config_dir: string;
   secure_store: string | null;
+  secure_store_status: DoctorSecureStoreStatus;
+  secure_store_hint?: string;
+  proxy_env: { http_proxy: boolean; https_proxy: boolean; no_proxy: boolean };
   auth: DoctorAuthState;
   connectivity: DoctorConnectivityState;
   schema_cache: DoctorSchemaCacheState;
@@ -163,7 +168,9 @@ function connectivityFromError(error: unknown): DoctorConnectivityState {
       cli_status: 'unreachable',
       cli_enabled: null,
       error_code: 'TRANSPORT_ERROR',
-      hint: '无法连接到目标 MMOS 服务，请检查网络、代理设置或 profile origin 地址。',
+      hint: error.message && error.message !== 'TRANSPORT_ERROR'
+        ? error.message
+        : '无法连接到目标 MMOS 服务，请检查网络、代理设置或 profile origin 地址。',
     };
   }
   return {
@@ -268,6 +275,7 @@ function classifyLocalAuthState(state: Credentials | null): { canVerifyOnline: b
 
 export async function runDoctor(options: DoctorOptions): Promise<Envelope<DoctorReport>> {
   const distribution: 'market' | 'standalone' = options.catalog ? 'market' : 'standalone';
+  const proxyEnv = hasProxyEnv();
   let selected = options.selectedProfile;
   if (!selected) {
     try {
@@ -283,6 +291,8 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
           platform: process.platform,
           config_dir: options.profiles.directory,
           secure_store: null,
+          secure_store_status: 'skipped',
+          proxy_env: proxyEnv,
           auth: {
             authenticated: false,
             status: 'unconfigured',
@@ -325,6 +335,8 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
   const http = (options.createHttp ?? (origin => new HttpClient(origin)))(selected.origin);
   let store: CredentialStore | null = null;
   let secureStoreName: string | null = null;
+  let secureStoreStatus: DoctorSecureStoreStatus = 'available';
+  let secureStoreHint: string | undefined;
   let auth: DoctorAuthState | undefined;
   let connectivity: DoctorConnectivityState | undefined;
   let sessionData: unknown = null;
@@ -339,6 +351,8 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
     secureStoreName = store.backendName;
   } catch (error) {
     const known = error instanceof CliError ? error : new CliError('SECURE_STORE_UNAVAILABLE', 6, 'OS secure store is unavailable');
+    secureStoreStatus = known.code === 'SECURE_STORE_UNSUPPORTED' ? 'unsupported' : 'unavailable';
+    secureStoreHint = known.message;
     auth = {
       authenticated: false,
       status: 'unknown',
@@ -355,12 +369,25 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
     } catch (error) {
       loadFailed = true;
       const known = error instanceof CliError ? error : new CliError('SECURE_STORE_FAILED', 6, 'Failed to read local credentials');
-      auth = {
-        authenticated: false,
-        status: 'repair_required',
-        code: known.code,
-        hint: known.message,
-      };
+      if (known.code === 'SECURE_STORE_UNAVAILABLE' || known.code === 'SECURE_STORE_UNSUPPORTED') {
+        secureStoreStatus = known.code === 'SECURE_STORE_UNSUPPORTED' ? 'unsupported' : 'unavailable';
+        secureStoreHint = known.message;
+        auth = {
+          authenticated: false,
+          status: 'unknown',
+          code: known.code,
+          hint: known.message,
+        };
+      } else {
+        secureStoreStatus = 'error';
+        secureStoreHint = known.message;
+        auth = {
+          authenticated: false,
+          status: 'repair_required',
+          code: known.code,
+          hint: known.message,
+        };
+      }
     }
 
     if (!loadFailed) {
@@ -439,6 +466,9 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
       platform: process.platform,
       config_dir: options.profiles.directory,
       secure_store: secureStoreName,
+      secure_store_status: secureStoreStatus,
+      ...(secureStoreHint ? { secure_store_hint: secureStoreHint } : {}),
+      proxy_env: proxyEnv,
       auth: auth ?? { authenticated: false, status: 'unauthenticated', code: 'LOGIN_REQUIRED' },
       connectivity,
       schema_cache: schemaCache,

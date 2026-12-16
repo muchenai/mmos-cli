@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
-import { BUNDLED_SKILLS, parseCommand, catalog, catalogProfile, manifest, commandSpec, disabledHelp, filterManifest, isDownloadSpec, listScopes, mergePayload, replacementGuide, validateParams, invocationPayload, type Parsed } from './commands.js';
+import { BUNDLED_SKILLS, parseCommand, catalog, catalogProfile, findOptionValue, formatCommandHelp, manifest, commandSpec, disabledHelp, filterManifest, isDownloadSpec, listScopes, mergePayload, replacementGuide, validateParams, invocationPayload, type Parsed } from './commands.js';
 import { MarketCatalog } from './runtime/catalog.js';
 import { runDoctor } from './runtime/doctor.js';
 import { CliError, result, failure, render, type Envelope } from './runtime/output.js';
@@ -20,7 +20,7 @@ async function readCliVersion(): Promise<string> {
 const productionOrigin = catalog ? 'https://mmos.muchenai.com' : undefined;
 const help = `mmos-cli — employee-delegated MMOS client
 
-${productionOrigin ? `首次使用默认连接正式环境 prod（${productionOrigin}），已有环境保持不变。用 profile list 查看当前地址。\n` : ''}profile add NAME --url URL | profile list | profile use NAME
+${productionOrigin ? `首次使用默认连接正式环境 prod（${productionOrigin}），已有环境保持不变。用 profile list 查看当前地址。\n` : ''}profile add NAME --url URL | profile list | profile use NAME | profile remove NAME [--force]
 auth login [--no-wait] [--scopes SCOPE_OR_PRESET,...] | auth wait [--request-id ID] | auth status | auth logout
 默认申请全部已开放的 CLI 操作（含写入和敏感读取），实际访问受账号实时权限和网页授权限制。
 仅申请普通只读权限可用 auth login --scopes all:read，限定项目查询可用 auth login --scopes project:read。
@@ -41,7 +41,8 @@ operation execute --id UUID --idempotency-key KEY
 operation result --command-id ID --idempotency-key KEY
 approval review --task-id ID --version N --decision approve|return [--reason TEXT]
 
-Global options --profile NAME, --json (default), --format table, --help, --version.
+Global options --profile NAME, --json (default), --format table, --help (-h), --version (-v).
+Subcommand help: mmos-cli <subcommand> --help. Both --flag value and --flag=value are supported.
 Business commands support --data @file.json|- and local-only --dry-run.
 Exit codes 0 success, 2 arguments, 3 login, 4 permission, 5 conflict,
 6 transport/local failure or unknown execution outcome, 10 Session confirmation required, 11 async job accepted, 12 partial or truncated result.
@@ -52,21 +53,37 @@ async function payload(command: Parsed): Promise<Record<string, unknown>> {
   const source = command.flags.data;
   if (!source) return command.params;
   if (typeof source !== 'string' || !(source === '-' || source.startsWith('@'))) throw new CliError('INVALID_DATA_SOURCE', 2, 'Use --data @file.json or --data -');
-  try {
-    let text = '';
-    if (source === '-') {
+  let text = '';
+  if (source === '-') {
+    try {
       process.stdin.setEncoding('utf8');
       for await (const chunk of process.stdin) {
         text += chunk;
         if (text.length > 1_000_000) throw new CliError('PAYLOAD_TOO_LARGE');
       }
-    } else text = await readFile(source.slice(1), 'utf8');
-    if (text.length > 1_000_000) throw new CliError('PAYLOAD_TOO_LARGE');
-    return mergePayload(command, JSON.parse(text));
-  } catch (error) {
-    if (error instanceof CliError) throw error;
-    throw new CliError('INVALID_JSON_INPUT');
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      throw new CliError('DATA_FILE_UNREADABLE', 2, 'Failed to read JSON input from stdin');
+    }
+  } else {
+    const filePath = source.slice(1);
+    try {
+      text = await readFile(filePath, 'utf8');
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      const code = (error as NodeJS.ErrnoException)?.code;
+      throw new CliError('DATA_FILE_UNREADABLE', 2, `Cannot read --data file "${filePath}"${code ? ` (${code})` : ''}`);
+    }
   }
+  if (text.length > 1_000_000) throw new CliError('PAYLOAD_TOO_LARGE');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : '';
+    throw new CliError('INVALID_JSON_INPUT', 2, `Invalid JSON in --data ${source === '-' ? 'stdin' : source.slice(1)}${detail}`);
+  }
+  return mergePayload(command, parsed);
 }
 
 interface Page { count: number; items: unknown[]; has_more: boolean; next_offset: number | null; pages_read: number; truncated: boolean }
@@ -150,6 +167,29 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
     if (action === 'add') {
       if (!command.flags.url) throw new CliError('URL_REQUIRED');
       await profiles.add(name, String(command.flags.url));
+    } else if (action === 'remove') {
+      const current = await profiles.load(false);
+      const existing = current.profiles[name];
+      if (!existing) throw new CliError('PROFILE_NOT_FOUND', 2, `Profile "${name}" does not exist in local configuration`);
+      if (!command.flags.force) {
+        let hasActiveGrant = false;
+        try {
+          const store = new CredentialStore(profiles.directory, name, existing.origin);
+          const creds = await store.load();
+          hasActiveGrant = Boolean(creds && (creds.tokens || creds.pending) && !creds.auth_invalid);
+        } catch {
+          // If OS secure store cannot be read, require explicit --force rather than silently dropping profile state.
+          hasActiveGrant = true;
+        }
+        if (hasActiveGrant) {
+          throw new CliError(
+            'LOGOUT_REQUIRED',
+            3,
+            `Profile "${name}" still has local credentials. Run "mmos-cli auth logout --profile ${name}" first, or pass --force to remove the profile config without revoking the remote grant`,
+          );
+        }
+      }
+      await profiles.remove(name);
     } else await profiles.use(name);
     return result(await profiles.load());
   }
@@ -176,11 +216,15 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
     }
     const paired = await session.wait(typeof command.flags['request-id'] === 'string' ? command.flags['request-id'] : undefined);
     if (cache) {
+      const pairedData = paired.data && typeof paired.data === 'object' ? paired.data as Record<string, unknown> : {};
       try {
         await cache.sync(session);
+        return { ...paired, data: { ...pairedData, schema_synced: true } };
       } catch (error) {
         // The grant has already been saved. Never repeat a successful pairing on sync failure.
-        process.stderr.write(`登录成功，命令清单同步失败（${failure(error).envelope.error?.code}），请运行 mmos-cli schema sync\n`);
+        const syncErrorCode = failure(error).envelope.error?.code ?? 'LOCAL_FAILURE';
+        process.stderr.write(`登录成功，命令清单同步失败（${syncErrorCode}），请运行 mmos-cli schema sync\n`);
+        return { ...paired, data: { ...pairedData, schema_synced: false, schema_sync_error: syncErrorCode } };
       }
     }
     return paired;
@@ -234,8 +278,18 @@ try {
     manifest.commands = await new MarketCatalog(catalog, profiles.directory, selected.name, selected.origin).read();
   }
   const command = parseCommand(argv);
-  if (command.flags.help) process.stdout.write(help + '\n停用命令\n' + disabledHelp + '\n');
-  else if (command.flags.version === true) {
+  if (command.flags.help) {
+    if (catalog && command.path.length > 0 && manifest.commands.length === 0) {
+      try {
+        const helpProfile = await profiles.select(findOptionValue(argv, 'profile'));
+        manifest.commands = await new MarketCatalog(catalog, profiles.directory, helpProfile.name, helpProfile.origin).read();
+      } catch {
+        // Best-effort offline fallback: never fail --help if profile or cache is not ready yet.
+      }
+    }
+    const subcommandHelp = command.path.length > 0 ? formatCommandHelp(command.path, argv) : null;
+    process.stdout.write(subcommandHelp ?? (help + '\n停用命令\n' + disabledHelp + '\n'));
+  } else if (command.flags.version === true) {
     process.stdout.write(`${await readCliVersion()}\n`);
   } else process.stdout.write(render(await run(command, selected), command.format) + '\n');
 } catch (error) {

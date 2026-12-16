@@ -68,6 +68,21 @@ export class ProfileStore {
     state.active = name;
     await this.save(state);
   }
+  async remove(name: string): Promise<{ name: string; origin: string }> {
+    const state = await this.load(false);
+    if (!Object.hasOwn(state.profiles, name)) {
+      throw new CliError('PROFILE_NOT_FOUND', 2, `Profile "${name}" does not exist in local configuration`);
+    }
+    const removed = { name, origin: state.profiles[name].origin };
+    delete state.profiles[name];
+    if (state.active === name) {
+      const remaining = Object.keys(state.profiles);
+      if (remaining.length > 0) state.active = remaining[0];
+      else delete state.active;
+    }
+    await this.save(state);
+    return removed;
+  }
   async select(name?: string): Promise<{ name: string; origin: string }> {
     const state = await this.load();
     name ??= state.active;

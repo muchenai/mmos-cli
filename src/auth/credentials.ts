@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { components } from './schema.js';
 import { CliError } from '../runtime/output.js';
@@ -83,7 +83,37 @@ export class CredentialStore {
   lock<T>(action: () => Promise<T>): Promise<T> { return withLock(this.directory, this.key, action); }
 }
 
-export async function withLock<T>(directory: string, key: string, action: () => Promise<T>, timeout = 15_000): Promise<T> {
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+async function readLockHolder(lockPath: string): Promise<{ pid?: number; ageMs?: number }> {
+  try {
+    const [info, raw] = await Promise.all([stat(lockPath), readFile(lockPath, 'utf8')]);
+    const ageMs = Math.max(0, Date.now() - info.mtimeMs);
+    const parsed = JSON.parse(raw) as { pid?: unknown } | null;
+    const pid = parsed && typeof parsed === 'object' && typeof parsed.pid === 'number' && Number.isSafeInteger(parsed.pid) && parsed.pid > 0
+      ? parsed.pid
+      : undefined;
+    return { pid, ageMs };
+  } catch {
+    return {};
+  }
+}
+
+export async function withLock<T>(
+  directory: string,
+  key: string,
+  action: () => Promise<T>,
+  timeout = 15_000,
+  staleAfterMs = 5_000,
+): Promise<T> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = join(directory, `${digest(key)}.lock`);
   const deadline = Date.now() + timeout;
@@ -92,12 +122,30 @@ export async function withLock<T>(directory: string, key: string, action: () => 
     try { handle = await open(path, 'wx', 0o600); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      if (Date.now() >= deadline) throw new CliError('CREDENTIAL_LOCKED', 6, 'Another process holds the credential lock. If it stopped unexpectedly, verify the process has exited before removing its lock file');
+      const holder = await readLockHolder(path);
+      if (
+        holder.pid !== undefined &&
+        holder.pid !== process.pid &&
+        holder.ageMs !== undefined &&
+        holder.ageMs >= staleAfterMs &&
+        !isProcessAlive(holder.pid)
+      ) {
+        await unlink(path).catch(() => {});
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        const pidNote = holder.pid ? ` (pid ${holder.pid})` : '';
+        throw new CliError(
+          'CREDENTIAL_LOCKED',
+          6,
+          `Another process holds the credential lock at ${path}${pidNote}. If it stopped unexpectedly, verify the process has exited before removing its lock file`,
+        );
+      }
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }
   try { await handle.writeFile(JSON.stringify({ pid: process.pid })); return await action(); }
-  finally { await handle.close(); await unlink(path); }
+  finally { await handle.close(); await unlink(path).catch(() => {}); }
 }
 
 export type { CommandOptions, CommandResult, CommandRunner, CredentialBackend, KeyringProvider } from './backends/types.js';

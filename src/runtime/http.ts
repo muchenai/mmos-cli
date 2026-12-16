@@ -5,8 +5,83 @@ export interface RequestOptions { executionContext?: { commandId: string; idempo
 
 const MAX_RESPONSE_SUMMARY_LENGTH = 200;
 const MAX_SUMMARY_SCAN_LENGTH = 16_384;
+const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+const MIN_HTTP_TIMEOUT_MS = 1_000;
+const MAX_HTTP_TIMEOUT_MS = 300_000;
 const GENERIC_UNAVAILABLE_HINT = /^(?:request rejected|cli unavailable|forbidden|service unavailable|unavailable)\.?$/i;
 const SENSITIVE_JSON_KEY = /(?:cookie|authorization|token|secret|password|passwd|session|api[_-]?key|credential)/i;
+
+export function resolveHttpTimeoutMs(explicit?: number): number {
+  if (explicit !== undefined) return explicit;
+  const raw = process.env.MMOS_CLI_TIMEOUT_MS?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return DEFAULT_HTTP_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < MIN_HTTP_TIMEOUT_MS || parsed > MAX_HTTP_TIMEOUT_MS) {
+    return DEFAULT_HTTP_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
+export function hasProxyEnv(): { http_proxy: boolean; https_proxy: boolean; no_proxy: boolean } {
+  return {
+    http_proxy: Boolean(process.env.HTTP_PROXY || process.env.http_proxy),
+    https_proxy: Boolean(process.env.HTTPS_PROXY || process.env.https_proxy),
+    no_proxy: Boolean(process.env.NO_PROXY || process.env.no_proxy),
+  };
+}
+
+export function classifyTransportError(error: unknown, timeoutMs: number): CliError {
+  const err = error as (Error & { code?: string; cause?: { code?: string; name?: string } }) | undefined;
+  const name = err?.name ?? '';
+  const code = err?.cause?.code ?? err?.code ?? '';
+  const proxy = hasProxyEnv();
+  const proxyNote = (proxy.http_proxy || proxy.https_proxy)
+    ? '（检测到已设置 HTTP(S)_PROXY 环境变量；Node 22 原生 fetch 默认不自动走该代理）'
+    : '';
+
+  if (name === 'TimeoutError' || name === 'AbortError' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') {
+    return new CliError(
+      'TRANSPORT_ERROR',
+      6,
+      `HTTP 请求超时（>${timeoutMs}ms）。请检查网络连通性或适当设置环境变量 MMOS_CLI_TIMEOUT_MS${proxyNote}，也可运行 mmos-cli doctor 排查。`,
+    );
+  }
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return new CliError(
+      'TRANSPORT_ERROR',
+      6,
+      `DNS 域名解析失败（${code}）。请检查网络、DNS 配置及 profile origin 域名是否正确${proxyNote}。`,
+    );
+  }
+  if (code === 'ECONNREFUSED') {
+    return new CliError(
+      'TRANSPORT_ERROR',
+      6,
+      `目标服务拒绝连接（ECONNREFUSED）。请确认目标 MMOS 服务已启动且端口与 origin 地址正确${proxyNote}。`,
+    );
+  }
+  if (code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET') {
+    return new CliError(
+      'TRANSPORT_ERROR',
+      6,
+      `与服务端的连接被重置或提前中断（${code}）。请检查网络或反向代理稳定性后重试${proxyNote}。`,
+    );
+  }
+  if (
+    /^(?:CERT_|ERR_TLS_|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT)/.test(code)
+  ) {
+    return new CliError(
+      'TRANSPORT_ERROR',
+      6,
+      `TLS/HTTPS 证书校验失败（${code}）。请检查目标站证书链或企业代理根证书配置。`,
+    );
+  }
+  return new CliError(
+    'TRANSPORT_ERROR',
+    6,
+    `Request failed or response was lost${code ? ` (${code})` : ''}${proxyNote}`,
+  );
+}
 
 function stripControlChars(value: string): string {
   let out = '';
@@ -204,7 +279,11 @@ export function enrichContractError(error: CliErrorDetail, status: number): void
 
 export class HttpClient {
   public origin: string;
-  constructor(origin: string, private timeout = 15_000) { this.origin = normalizeOrigin(origin); }
+  private timeout: number;
+  constructor(origin: string, timeout?: number) {
+    this.origin = normalizeOrigin(origin);
+    this.timeout = resolveHttpTimeoutMs(timeout);
+  }
   async request<T>(path: string, body?: unknown, token?: string, options?: RequestOptions): Promise<Envelope<T>> {
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin || !path.startsWith('/')) throw new CliError('ORIGIN_MISMATCH', 6);
@@ -273,7 +352,7 @@ export class HttpClient {
         throw new CliError('EXECUTION_OUTCOME_UNKNOWN', 6, recoveryHint, unknownEnvelope);
       }
       if (error instanceof CliError) throw error;
-      throw new CliError('TRANSPORT_ERROR', 6, 'Request failed or response was lost');
+      throw classifyTransportError(error, this.timeout);
     }
   }
 }

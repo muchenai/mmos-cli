@@ -1,6 +1,6 @@
 {
   "name": "@mmos/cli",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Employee-delegated command-line client for MMOS",
   "repository": "github:muchenai/mmos-cli",
   "packageManager": "pnpm@10.27.0",

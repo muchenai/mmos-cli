@@ -615,3 +615,35 @@ it('surfaces distinct 403 CSRF non-JSON and 503 CLI-disabled responses in compli
   expect(disabledBody.error.hint).toContain('CLI 开关未开启');
   expect(disabledBody.error.hint).not.toBe(csrfBody.error.hint);
 });
+
+it('attaches structured update status to whoami when server returns CLI version policy headers', async () => {
+  let sendVersionHeaders = true;
+  const context = await setup((_request, response) => {
+    response.writeHead(200, {
+      'Content-Type': 'application/json',
+      ...(sendVersionHeaders ? { 'X-MMOS-CLI-Latest-Version': '9.9.9', 'X-MMOS-CLI-Min-Version': '0.2.0' } : {}),
+    });
+    response.end(JSON.stringify(result({ instance_id: 'instance', grant_id: 'grant' })));
+  });
+  await context.store.save({ origin: context.origin, instance_id: 'instance', tokens: tokens() });
+
+  const withPolicy = await invoke(context.directory, ['whoami']);
+  expect(withPolicy.code).toBe(0);
+  expect(JSON.parse(withPolicy.stdout).data).toMatchObject({
+    instance_id: 'instance',
+    grant_id: 'grant',
+    update: {
+      latest_version: '9.9.9',
+      min_version: '0.2.0',
+      update_available: true,
+      update_required: false,
+      status: 'update_available',
+      source: 'server',
+    },
+  });
+
+  sendVersionHeaders = false;
+  const withoutPolicy = await invoke(context.directory, ['whoami']);
+  expect(withoutPolicy.code).toBe(0);
+  expect(JSON.parse(withoutPolicy.stdout).data).toEqual({ instance_id: 'instance', grant_id: 'grant' });
+});

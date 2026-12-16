@@ -4,7 +4,7 @@
 
 ## 首次连接与排查
 
-1. 执行 `mmos-cli doctor`（未登录也可直接运行），一次核对当前 `profile`、`origin`、CLI 版本、安装渠道、服务端连通性、CLI 开关状态与登录态。新装市场版默认连接正式环境 `https://mmos.muchenai.com`（`prod`），无需询问或填写地址。升级保留原环境。若当前地址不同，先告知员工当前环境，按其选择继续。仅在员工要求切换且已核对 `prod` 地址为正式站时执行 `mmos-cli profile use prod`。
+1. 执行 `mmos-cli doctor`（未登录也可直接运行），一次核对当前 `profile`、`origin`、CLI 版本、安装渠道、服务端连通性、CLI 开关状态、登录态及服务端返回的版本更新状态（`data.update`）。若 `update.update_available` 或 `update.update_required` 为真，提示员工前往沐晨市场更新 `mmos-cli`。新装市场版默认连接正式环境 `https://mmos.muchenai.com`（`prod`），无需询问或填写地址。升级保留原环境。若当前地址不同，先告知员工当前环境，按其选择继续。仅在员工要求切换且已核对 `prod` 地址为正式站时执行 `mmos-cli profile use prod`。
 2. 如 `doctor` 显示未登录，普通查询优先使用 `mmos-cli auth login --scopes all:read --no-wait`。把授权链接和确认码交给员工核对，待本人确认后执行 `mmos-cli auth wait --request-id 请求编号`。省略范围会申请全部已开放权限，含写入及敏感读取。禁止擅自扩大权限。若返回 HTTP `403`（`CSRF_REJECTED` / `GATEWAY_REJECTED`）或 HTTP `503`（`CLI_UNAVAILABLE` / `SERVICE_UNAVAILABLE`），先按 `error.http_status`、`error.response_summary` 与 `error.hint` 排查网关/CSRF 或服务端 CLI 开关，禁止反复更换 `--scopes` 盲目重试。
 3. 授权完成后会从当前 MMOS 服务读取只读 JSON 命令清单，校验后缓存到用户配置目录。已有登录或升级后如提示缺少清单，运行 `mmos-cli schema sync`。清单不匹配时停止并检查版本。不要输出凭据或提交本地缓存。
 

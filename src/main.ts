@@ -6,6 +6,7 @@ import { runDoctor } from './runtime/doctor.js';
 import { CliError, result, failure, render, type Envelope } from './runtime/output.js';
 import { configDir, ProfileStore } from './runtime/profile.js';
 import { HttpClient } from './runtime/http.js';
+import { evaluateCliUpdate } from './runtime/version.js';
 import { CredentialStore } from './auth/credentials.js';
 import { shortcut } from './shortcuts.js';
 import { Session } from './auth/session.js';
@@ -203,7 +204,12 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
     });
   }
   const selected = selectedProfile ?? await profiles.select(typeof command.flags.profile === 'string' ? command.flags.profile : undefined);
-  const session = new Session(new HttpClient(selected.origin), new CredentialStore(profiles.directory, selected.name, selected.origin));
+  const cliVersion = await readCliVersion();
+  const distribution: 'market' | 'standalone' = catalog ? 'market' : 'standalone';
+  const session = new Session(
+    new HttpClient(selected.origin, undefined, { version: cliVersion, distribution }),
+    new CredentialStore(profiles.directory, selected.name, selected.origin),
+  );
   const cache = catalog && new MarketCatalog(catalog, profiles.directory, selected.name, selected.origin);
   if (cache && command.path.join(' ') === 'schema sync') return cache.sync(session);
   if (command.path[0] === 'auth') {
@@ -236,7 +242,19 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
   }
   if (command.path.join(' ') === 'file upload-result') return session.request('/api/v1/assistant/files/uploads/lookup', { idempotency_key: command.flags['idempotency-key'] });
   if (command.path[0] === 'operation') return operation(command, session);
-  if (command.path[0] === 'whoami') return session.status();
+  if (command.path[0] === 'whoami') {
+    const status = await session.status();
+    if (session.http.lastServerVersionInfo && status.data && typeof status.data === 'object' && !Array.isArray(status.data)) {
+      return {
+        ...status,
+        data: {
+          ...(status.data as Record<string, unknown>),
+          update: evaluateCliUpdate(cliVersion, distribution, session.http.lastServerVersionInfo),
+        },
+      };
+    }
+    return status;
+  }
   if (command.path[0] === 'capabilities') {
     const query = typeof command.flags.domain === 'string' ? `?domain=${encodeURIComponent(command.flags.domain)}` : '';
     return session.request(`/api/v1/assistant/commands${query}`);

@@ -4,6 +4,7 @@ import { MarketCatalog, type CatalogIndex } from './catalog.js';
 import { hasProxyEnv, HttpClient } from './http.js';
 import { CliError, result, type Envelope } from './output.js';
 import type { ProfileStore } from './profile.js';
+import { evaluateCliUpdate, type CliUpdateState } from './version.js';
 
 const SESSION_ENDPOINT = '/api/v1/iam/cli/session';
 
@@ -56,6 +57,7 @@ export interface DoctorReport {
   auth: DoctorAuthState;
   connectivity: DoctorConnectivityState;
   schema_cache: DoctorSchemaCacheState;
+  update: CliUpdateState;
   session: unknown;
 }
 
@@ -311,6 +313,7 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
             ready: !options.catalog,
             ...(options.catalog ? { error_code: 'PROFILE_REQUIRED' } : {}),
           },
+          update: evaluateCliUpdate(options.cliVersion, distribution),
           session: null,
         });
       }
@@ -332,7 +335,7 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
     }
   }
 
-  const http = (options.createHttp ?? (origin => new HttpClient(origin)))(selected.origin);
+  const http = (options.createHttp ?? (origin => new HttpClient(origin, undefined, { version: options.cliVersion, distribution })))(selected.origin);
   let store: CredentialStore | null = null;
   let secureStoreName: string | null = null;
   let secureStoreStatus: DoctorSecureStoreStatus = 'available';
@@ -472,6 +475,7 @@ export async function runDoctor(options: DoctorOptions): Promise<Envelope<Doctor
       auth: auth ?? { authenticated: false, status: 'unauthenticated', code: 'LOGIN_REQUIRED' },
       connectivity,
       schema_cache: schemaCache,
+      update: evaluateCliUpdate(options.cliVersion, distribution, http.lastServerVersionInfo),
       session: sessionData,
     },
     meta,

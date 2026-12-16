@@ -1,5 +1,6 @@
 import { CliError, result } from './output.js';
 import { normalizeOrigin } from './profile.js';
+import { extractVersionInfoFromHeaders, mergeServerVersionInfo, } from './version.js';
 const MAX_RESPONSE_SUMMARY_LENGTH = 200;
 const MAX_SUMMARY_SCAN_LENGTH = 16_384;
 const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
@@ -254,15 +255,19 @@ export function enrichContractError(error, status) {
 }
 export class HttpClient {
   origin;
+  lastServerVersionInfo;
   timeout;
-  constructor(origin, timeout) {
+  clientInfo;
+  constructor(origin, timeout, clientInfo) {
     this.origin = normalizeOrigin(origin);
     this.timeout = resolveHttpTimeoutMs(timeout);
+    this.clientInfo = clientInfo;
   }
   async request(path, body, token, options) {
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin || !path.startsWith('/'))
       throw new CliError('ORIGIN_MISMATCH', 6);
+    this.lastServerVersionInfo = undefined;
     const serializedBody = body === undefined ? undefined : JSON.stringify(body);
     const command = /^\/api\/v1\/assistant\/commands\/([^/]+)\/invoke$/.exec(path)?.[1];
     const key = body && typeof body === 'object' && 'idempotency_key' in body ? body.idempotency_key : undefined;
@@ -274,11 +279,20 @@ export class HttpClient {
       const response = await fetch(url, {
         method: body === undefined ? 'GET' : 'POST', redirect: 'manual',
         signal: AbortSignal.timeout(this.timeout),
-        headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: {
+          Accept: 'application/json',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(this.clientInfo?.version ? { 'X-MMOS-CLI-Version': this.clientInfo.version } : {}),
+          ...(this.clientInfo?.distribution ? { 'X-MMOS-CLI-Distribution': this.clientInfo.distribution } : {}),
+        },
         body: serializedBody,
       });
       if (response.status >= 300 && response.status < 400)
         throw new CliError('REDIRECT_REJECTED', 6);
+      const headerVersionInfo = extractVersionInfoFromHeaders(response.headers);
+      if (headerVersionInfo)
+        this.lastServerVersionInfo = headerVersionInfo;
       const contentType = response.headers.get('content-type');
       if (!response.body)
         throw buildNonContractHttpError(response.status, '', contentType);
@@ -308,6 +322,9 @@ export class HttpClient {
       }
       catch {
         throw buildNonContractHttpError(response.status, rawText, contentType);
+      }
+      if (envelope && typeof envelope === 'object') {
+        this.lastServerVersionInfo = mergeServerVersionInfo(headerVersionInfo, envelope);
       }
       if (!envelope || typeof envelope !== 'object' || typeof envelope.ok !== 'boolean' || typeof envelope.meta?.request_id !== 'string' || envelope.meta.contract_version !== '1') {
         throw buildNonContractHttpError(response.status, rawText, contentType, envelope);

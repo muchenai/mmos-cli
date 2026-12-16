@@ -3,6 +3,7 @@ import { Session } from '../auth/session.js';
 import { MarketCatalog } from './catalog.js';
 import { hasProxyEnv, HttpClient } from './http.js';
 import { CliError, result } from './output.js';
+import { evaluateCliUpdate } from './version.js';
 const SESSION_ENDPOINT = '/api/v1/iam/cli/session';
 function connectivityFromError(error) {
   if (!(error instanceof CliError)) {
@@ -244,6 +245,7 @@ export async function runDoctor(options) {
             ready: !options.catalog,
             ...(options.catalog ? { error_code: 'PROFILE_REQUIRED' } : {}),
           },
+          update: evaluateCliUpdate(options.cliVersion, distribution),
           session: null,
         });
       }
@@ -264,7 +266,7 @@ export async function runDoctor(options) {
       };
     }
   }
-  const http = (options.createHttp ?? (origin => new HttpClient(origin)))(selected.origin);
+  const http = (options.createHttp ?? (origin => new HttpClient(origin, undefined, { version: options.cliVersion, distribution })))(selected.origin);
   let store = null;
   let secureStoreName = null;
   let secureStoreStatus = 'available';
@@ -402,6 +404,7 @@ export async function runDoctor(options) {
       auth: auth ?? { authenticated: false, status: 'unauthenticated', code: 'LOGIN_REQUIRED' },
       connectivity,
       schema_cache: schemaCache,
+      update: evaluateCliUpdate(options.cliVersion, distribution, http.lastServerVersionInfo),
       session: sessionData,
     },
     meta,

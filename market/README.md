@@ -49,7 +49,11 @@ pnpm test
 
 已开启自动跟进时，市场约每小时检查一次 `main`。目录内容变化后按原可见范围发起新版本审核。固定提交不会跟进新版。未开启时可从「我的上传 → 上传新版本」手动提交。审核期间继续提供上一个通过的版本，员工需在市场点击更新。
 
-个人配置、缓存和系统凭据独立于安装目录。升级不延长授权有效期，也不会扩大已有授权。用 `mmos-cli whoami` 检查状态，必要时重新登录。新版本清单变化时用 `mmos-cli schema sync` 更新缓存。
+个人配置、缓存和系统凭据独立于安装目录。升级不延长授权有效期，也不会扩大已有授权。用 `mmos-cli doctor` 或 `mmos-cli whoami` 检查状态，必要时重新登录。新版本清单变化时用 `mmos-cli schema sync` 更新缓存。
+
+### 服务端驱动版本更新提示（内网友好）
+
+CLI 每次请求会携带 `X-MMOS-CLI-Version` 与 `X-MMOS-CLI-Distribution` 请求头；无需访问公网 GitHub/npm，只要 MMOS2.0 服务端在 `/api/v1/iam/cli/session` 响应头返回 `X-MMOS-CLI-Latest-Version` / `X-MMOS-CLI-Min-Version`（或在 JSON `data`/`meta` 中返回 `latest_cli_version` / `min_cli_version`），`mmos-cli doctor`（含未登录态 401 探测）与 `mmos-cli whoami` 即可自动在 `data.update` 中输出 `update_available`、`update_required`、`status` 及沐晨市场升级指引。
 
 安装失败时检查旧版是否仍可用。如发布后发现业务问题，先下架避免继续安装，再基于稳定代码和兼容的服务端契约递增版本、验证并重新提交。下架不会移除员工已安装的版本。
 

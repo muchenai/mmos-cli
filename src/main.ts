@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
-import { parseCommand, catalog, catalogProfile, manifest, commandSpec, disabledHelp, filterManifest, isDownloadSpec, listScopes, mergePayload, replacementGuide, validateParams, invocationPayload, type Parsed } from './commands.js';
+import { BUNDLED_SKILLS, parseCommand, catalog, catalogProfile, manifest, commandSpec, disabledHelp, filterManifest, isDownloadSpec, listScopes, mergePayload, replacementGuide, validateParams, invocationPayload, type Parsed } from './commands.js';
 import { MarketCatalog } from './runtime/catalog.js';
+import { runDoctor } from './runtime/doctor.js';
 import { CliError, result, failure, render, type Envelope } from './runtime/output.js';
 import { configDir, ProfileStore } from './runtime/profile.js';
 import { HttpClient } from './runtime/http.js';
@@ -11,27 +12,11 @@ import { Session } from './auth/session.js';
 
 import { operation, requireConfirmation, requireEnabled, reviewCommand } from './operations.js';
 
-const skills = [
-  'mmos-shared',
-  'mmos-project',
-  'mmos-quotation',
-  'mmos-acceptance',
-  'mmos-settlement',
-  'mmos-approval',
-  'mmos-output',
-  'mmos-attendance',
-  'mmos-operating',
-  'mmos-scheduling',
-  'mmos-finance',
-  'mmos-customer',
-  'mmos-organization',
-  'mmos-payroll',
-  'mmos-hr',
-  'mmos-hr-onboarding',
-  'mmos-hr-contracts',
-  'mmos-integration',
-  'mmos-iam-audit',
-];
+const skills: readonly string[] = BUNDLED_SKILLS;
+async function readCliVersion(): Promise<string> {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
+  return version;
+}
 const productionOrigin = catalog ? 'https://mmos.muchenai.com' : undefined;
 const help = `mmos-cli — employee-delegated MMOS client
 
@@ -168,6 +153,15 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
     } else await profiles.use(name);
     return result(await profiles.load());
   }
+  if (command.path[0] === 'doctor') {
+    return runDoctor({
+      profiles,
+      requestedProfile: typeof command.flags.profile === 'string' ? command.flags.profile : undefined,
+      selectedProfile,
+      cliVersion: await readCliVersion(),
+      catalog,
+    });
+  }
   const selected = selectedProfile ?? await profiles.select(typeof command.flags.profile === 'string' ? command.flags.profile : undefined);
   const session = new Session(new HttpClient(selected.origin), new CredentialStore(profiles.directory, selected.name, selected.origin));
   const cache = catalog && new MarketCatalog(catalog, profiles.directory, selected.name, selected.origin);
@@ -199,10 +193,6 @@ async function run(command: Parsed, selectedProfile?: { name: string; origin: st
   if (command.path.join(' ') === 'file upload-result') return session.request('/api/v1/assistant/files/uploads/lookup', { idempotency_key: command.flags['idempotency-key'] });
   if (command.path[0] === 'operation') return operation(command, session);
   if (command.path[0] === 'whoami') return session.status();
-  if (command.path[0] === 'doctor') {
-    const status = await session.status();
-    return { ...status, data: { profile: selected.name, origin: selected.origin, node: process.versions.node, secure_store: session.store.backendName, session: status.data } };
-  }
   if (command.path[0] === 'capabilities') {
     const query = typeof command.flags.domain === 'string' ? `?domain=${encodeURIComponent(command.flags.domain)}` : '';
     return session.request(`/api/v1/assistant/commands${query}`);
@@ -246,8 +236,7 @@ try {
   const command = parseCommand(argv);
   if (command.flags.help) process.stdout.write(help + '\n停用命令\n' + disabledHelp + '\n');
   else if (command.flags.version === true) {
-    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-    process.stdout.write(`${version}\n`);
+    process.stdout.write(`${await readCliVersion()}\n`);
   } else process.stdout.write(render(await run(command, selected), command.format) + '\n');
 } catch (error) {
   const failed = failure(error);

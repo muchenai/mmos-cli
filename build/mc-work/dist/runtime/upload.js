@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CliError } from './output.js';
+import { enrichContractError } from './http.js';
 import { normalizeOrigin } from './profile.js';
 export async function uploadFile(origin, token, params, key, revision, timeouts = { connect: 15_000, idle: 15_000, total: 120_000 }) {
     const url = new URL('/api/v1/assistant/files/upload', normalizeOrigin(origin));
@@ -63,6 +64,7 @@ export async function uploadFile(origin, token, params, key, revision, timeouts 
                                 /^[A-Z][A-Z0-9_]*$/.test(error.code) && typeof error.type === 'string' && typeof error.retryable === 'boolean' && typeof error.hint === 'string';
                             if (!trustedRejection)
                                 throw new CliError('PROTOCOL_MISMATCH', 6);
+                            enrichContractError(error, status);
                             if (error.code === 'EXECUTION_OUTCOME_UNKNOWN')
                                 trustedRejection = false;
                             const exitCode = error.code === 'EXECUTION_OUTCOME_UNKNOWN' ? 6 : { 401: 3, 403: 4, 409: 5, 429: 6 }[status] ?? 2;
@@ -196,6 +198,7 @@ export async function uploadCommand(origin, commandId, token, params, key, revis
                                 /^[A-Z][A-Z0-9_]*$/.test(error.code) && typeof error.type === 'string' && typeof error.retryable === 'boolean' && typeof error.hint === 'string';
                             if (!trustedRejection)
                                 throw new CliError('PROTOCOL_MISMATCH', 6);
+                            enrichContractError(error, status);
                             if (error.code === 'EXECUTION_OUTCOME_UNKNOWN')
                                 trustedRejection = false;
                             const exitCode = error.code === 'EXECUTION_OUTCOME_UNKNOWN' ? 6 : { 401: 3, 403: 4, 409: 5, 429: 6 }[status] ?? 2;

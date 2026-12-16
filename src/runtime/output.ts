@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
+export interface CliErrorDetail {
+  type: string;
+  code: string;
+  retryable: boolean;
+  hint: string;
+  http_status?: number;
+  response_summary?: string;
+}
+
 export interface Envelope<T = unknown> {
   ok: boolean;
   data?: T;
   command?: string;
-  error?: { type: string; code: string; retryable: boolean; hint: string };
+  error?: CliErrorDetail;
   meta: { request_id: string; contract_version: string };
 }
 
@@ -20,7 +29,7 @@ export function failure(error: unknown): { envelope: Envelope; exitCode: number 
   const known = error instanceof CliError ? error : new CliError('LOCAL_FAILURE', 6, 'Local operation failed');
   return {
     exitCode: known.exitCode,
-    envelope: known.envelope ?? { ok: false, error: { type: 'client_error', code: known.code, retryable: false, hint: known.message }, meta: result(null).meta },
+    envelope: known.envelope ?? { ok: false, data: null, error: { type: 'client_error', code: known.code, retryable: false, hint: known.message }, meta: result(null).meta },
   };
 }
 

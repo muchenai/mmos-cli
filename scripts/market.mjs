@@ -1,7 +1,7 @@
 import { lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { disabledHelp, manifest } from '../dist/commands.js';
+import { BUNDLED_SKILLS, disabledHelp, manifest } from '../dist/commands.js';
 import { catalogHash } from '../dist/runtime/catalog.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -31,9 +31,25 @@ for (const source of await readdir(join(root, 'src'), { recursive: true })) {
   const target = 'dist/' + source.replaceAll('\\', '/').replace(/\.ts$/, '.js');
   files.set(target, await read(target));
 }
-for (const skill of await readdir(join(root, 'skills'))) {
+const diskSkills = (await readdir(join(root, 'skills'), { withFileTypes: true }))
+  .filter(entry => entry.isDirectory())
+  .map(entry => entry.name)
+  .sort();
+const expectedSkills = [...BUNDLED_SKILLS].sort();
+if (diskSkills.length !== expectedSkills.length || diskSkills.some((skill, idx) => skill !== expectedSkills[idx])) {
+  throw new Error(`Bundled skills mismatch: expected [${expectedSkills.join(', ')}], found [${diskSkills.join(', ')}]`);
+}
+for (const skill of diskSkills) {
   const path = `skills/${skill}/SKILL.md`;
-  files.set(path, await read(path));
+  const content = await read(path);
+  if (content.includes('\r\n')) {
+    throw new Error(`Skill must use LF line endings: ${path}`);
+  }
+  const frontmatter = new RegExp(`^---\\nname: ${skill}\\ndescription: .+\\n---\\n`);
+  if (!frontmatter.test(content)) {
+    throw new Error(`Invalid skill frontmatter: ${path}`);
+  }
+  files.set(path, content);
 }
 if (!files.has(extension.cli.entry)) throw new Error('Missing CLI entry');
 

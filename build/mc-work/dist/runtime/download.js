@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { CliError } from './output.js';
+import { buildNonContractHttpError, enrichContractError } from './http.js';
 export async function downloadFile(origin, path, token, output, overwrite = false, timeouts = { connect: 15_000, idle: 15_000, total: 120_000 }, body) {
     const url = new URL(path, origin);
     if (url.origin !== origin || !path.startsWith('/'))
@@ -78,15 +79,19 @@ export async function downloadFile(origin, path, token, output, overwrite = fals
             if (expected !== null && bytes !== expected)
                 throw new CliError('DOWNLOAD_INCOMPLETE', 6);
             if (!response.ok) {
+                const rawText = Buffer.concat(errors).toString('utf8');
+                const contentType = response.headers.get('content-type');
                 let envelope;
                 try {
-                    envelope = JSON.parse(Buffer.concat(errors).toString('utf8'));
+                    envelope = JSON.parse(rawText);
                 }
                 catch {
-                    throw new CliError('PROTOCOL_MISMATCH', 6);
+                    throw buildNonContractHttpError(response.status, rawText, contentType);
                 }
-                if (envelope.ok !== false || !envelope.error || !/^[A-Z][A-Z0-9_]*$/.test(envelope.error.code) || typeof envelope.meta?.request_id !== 'string' || envelope.meta.contract_version !== '1')
-                    throw new CliError('PROTOCOL_MISMATCH', 6);
+                if (!envelope || typeof envelope !== 'object' || envelope.ok !== false || !envelope.error || !/^[A-Z][A-Z0-9_]*$/.test(envelope.error.code) || typeof envelope.meta?.request_id !== 'string' || envelope.meta.contract_version !== '1') {
+                    throw buildNonContractHttpError(response.status, rawText, contentType, envelope);
+                }
+                enrichContractError(envelope.error, response.status);
                 const exitCode = response.status >= 500 ? 6 : ({ 401: 3, 403: 4, 409: 5, 429: 6 }[response.status] ?? 2);
                 throw new CliError(envelope.error.code, exitCode, envelope.error.hint, envelope);
             }

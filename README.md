@@ -2,23 +2,23 @@
 
 `@muchenai/mmos-cli` 提供 `mmos-cli` 命令。这个仓库包含 TypeScript 客户端、命令清单、内置技能和测试。构建和离线查询只需要本仓库。登录和业务操作需要已启用 CLI 的 MMOS 服务，网页授权、权限校验和业务处理由服务端负责。
 
-## 通过 npm 安装
+## 沐晨市场（MC Work）安装（推荐单一渠道）
 
-使用 Node.js 22 或更新版本。在终端中安装或升级到最新版。
+日常使用统一推荐通过 **沐晨市场（MC Work）单一安装渠道**安装与升级 `mmos-cli` 及 19 个随仓指南，**请勿与 npm 全局版并存**：
+
+- 沐晨市场版在 `PATH` 中优先级高于 npm 全局版，双渠道并存会导致市场旧版遮蔽 npm 新版，并引发本地与市场同名 skills 多副本漂移。
+- Windows PowerShell 默认脚本执行策略会拦截 npm 全局生成的 `mmos-cli.ps1`；沐晨市场在 Windows 下沿用 `.cmd` 入口（`mmos-cli.cmd`），无需修改系统 PowerShell 执行策略。
+- 如果本机此前曾通过 npm 全局安装过，建议先卸载再统一使用沐晨市场版本，并用 `mmos-cli doctor` 确认实际生效的版本、安装来源（`distribution`）与环境状态：
 
 ```sh
-npm install --global @muchenai/mmos-cli
-mmos-cli --version
-mmos-cli profile list
+npm uninstall --global @muchenai/mmos-cli
+where mmos-cli        # Windows（macOS/Linux 使用 which -a mmos-cli）
+mmos-cli doctor       # 未登录也可完整检查 profile、版本、服务端连通性与 CLI 开关状态
 ```
 
-首次使用 npm 版时，按[连接 MMOS](#连接-mmos)配置服务地址并完成网页授权。若已通过 MC Work 安装同名命令，请先核对命令来源，避免重复安装。
+在沐晨市场上架后，搜索 `mmos-cli`，选择「安装 CLI 与指南」。客户端提供 Node 环境，在新对话里运行 `mmos-cli doctor` 或 `mmos-cli --version` 检查版本。如果电脑已全局安装同名命令，请先按上方指引清理冲突来源；市场不会覆盖无法确认来源的本地工具。
 
-## MC Work 安装
-
-维护者可在沐晨市场选择「CLI 工具 → 从 Git 导入」，填写 `https://github.com/muchenai/mmos-cli.git`、分支 `main` 和子目录 [`build/mc-work`](build/mc-work)。该目录已包含可运行的程序和指南。公开仓库不授予任何 MMOS 业务权限。
-
-在沐晨市场上架后，搜索 `mmos-cli`，选择「安装 CLI 与指南」。客户端提供 Node 环境，在新对话里运行 `mmos-cli --version` 检查版本。如果电脑已全局安装同名命令，请先确认来源。市场不会覆盖无法确认来源的本地工具。试装请使用无同名命令的独立环境。
+维护者可在沐晨市场选择「CLI 工具 → 从 Git 导入」，填写 `https://github.com/muchenai/mmos-cli.git`、分支 `main` 和子目录 [`build/mc-work`](build/mc-work)。该目录由 `pnpm build:market` 与本仓 `skills/` 同源构建，保证 19 个随仓技能逐字节一致。公开仓库不授予任何 MMOS 业务权限。
 
 从 0.2.3 起，市场版在没有个人配置时默认连接正式环境 `https://mmos.muchenai.com`（`prod`）。无需填写地址，可直接说「请帮我用普通只读权限登录 MMOS」。升级会保留已选环境，详见[连接 MMOS](#连接-mmos)。
 
@@ -26,9 +26,21 @@ mmos-cli profile list
 
 沿用已有登录或升级后遇到 `SCHEMA_REQUIRED`，运行 `mmos-cli schema sync`。如果返回 `CONTRACT_MISMATCH`，核对服务地址和客户端版本。同步失败保留原缓存。清单就绪后，查询参数和 `--dry-run` 无需联网。发布和版本维护见[沐晨市场发布手册](market/README.md)。
 
-## 独立安装包
+## 独立安装（仅开发、CI 或无 MC Work 环境）
 
-使用 Node.js 22 或更新版本。开发和 CI 使用 Node.js 22.22.2 和 pnpm 10.27.0。可从源码打包安装。
+仅在不使用 MC Work / 沐晨市场的独立终端、开发或 CI 环境中使用。使用 Node.js 22 或更新版本（开发和 CI 使用 Node.js 22.22.2 和 pnpm 10.27.0）。**请勿在同一台机器上与沐晨市场版同时安装。**
+
+### 通过 npm 安装
+
+```sh
+npm install --global @muchenai/mmos-cli
+mmos-cli --version
+mmos-cli doctor
+```
+
+Windows PowerShell 若拦截 `mmos-cli.ps1`，请直接调用 `mmos-cli.cmd`。首次使用独立版时，按[连接 MMOS](#连接-mmos)配置服务地址并完成网页授权。
+
+### 从源码打包安装
 
 ```sh
 git clone https://github.com/muchenai/mmos-cli.git
@@ -39,7 +51,7 @@ npm install --global ./muchenai-mmos-cli-0.2.5.tgz
 mmos-cli --version
 ```
 
-已有安装包时只需运行最后两条命令。安装包包含命令清单和技能，无第三方运行时依赖。Windows PowerShell 限制脚本执行时可使用 `mmos-cli.cmd`。
+已有安装包时只需运行最后两条命令。安装包包含命令清单和技能，无第三方运行时依赖。Windows 场景请使用 `mmos-cli.cmd` 规避 PowerShell `.ps1` 执行策略限制。
 
 ## 离线试用
 

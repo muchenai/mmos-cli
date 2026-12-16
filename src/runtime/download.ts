@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, open, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { CliError, type Envelope } from './output.js';
+import { buildNonContractHttpError, enrichContractError } from './http.js';
 
 interface Timeouts {
   connect: number;
@@ -77,13 +78,18 @@ export async function downloadFile(
       }
       if (expected !== null && bytes !== expected) throw new CliError('DOWNLOAD_INCOMPLETE', 6);
       if (!response.ok) {
+        const rawText = Buffer.concat(errors).toString('utf8');
+        const contentType = response.headers.get('content-type');
         let envelope: Envelope;
         try {
-          envelope = JSON.parse(Buffer.concat(errors).toString('utf8')) as Envelope;
+          envelope = JSON.parse(rawText) as Envelope;
         } catch {
-          throw new CliError('PROTOCOL_MISMATCH', 6);
+          throw buildNonContractHttpError(response.status, rawText, contentType);
         }
-        if (envelope.ok !== false || !envelope.error || !/^[A-Z][A-Z0-9_]*$/.test(envelope.error.code) || typeof envelope.meta?.request_id !== 'string' || envelope.meta.contract_version !== '1') throw new CliError('PROTOCOL_MISMATCH', 6);
+        if (!envelope || typeof envelope !== 'object' || envelope.ok !== false || !envelope.error || !/^[A-Z][A-Z0-9_]*$/.test(envelope.error.code) || typeof envelope.meta?.request_id !== 'string' || envelope.meta.contract_version !== '1') {
+          throw buildNonContractHttpError(response.status, rawText, contentType, envelope);
+        }
+        enrichContractError(envelope.error, response.status);
         const exitCode = response.status >= 500 ? 6 : (({ 401: 3, 403: 4, 409: 5, 429: 6 } as Record<number, number>)[response.status] ?? 2);
         throw new CliError(envelope.error.code, exitCode, envelope.error.hint, envelope);
       }

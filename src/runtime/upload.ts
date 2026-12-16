@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CliError, type Envelope } from './output.js';
+import { enrichContractError } from './http.js';
 import { normalizeOrigin } from './profile.js';
 
 interface Timeouts { connect: number; idle: number; total: number }
@@ -60,6 +61,7 @@ export async function uploadFile(
               trustedRejection = status >= 400 && status < 500 && envelope.ok === false && !!error &&
                 /^[A-Z][A-Z0-9_]*$/.test(error.code) && typeof error.type === 'string' && typeof error.retryable === 'boolean' && typeof error.hint === 'string';
               if (!trustedRejection) throw new CliError('PROTOCOL_MISMATCH', 6);
+              enrichContractError(error!, status);
               if (error!.code === 'EXECUTION_OUTCOME_UNKNOWN') trustedRejection = false;
               const exitCode = error!.code === 'EXECUTION_OUTCOME_UNKNOWN' ? 6 : ({ 401: 3, 403: 4, 409: 5, 429: 6 } as Record<number, number>)[status] ?? 2;
               throw new CliError(error!.code, exitCode, error!.hint, envelope);
@@ -182,6 +184,7 @@ export async function uploadCommand(
               trustedRejection = status >= 400 && status < 500 && envelope.ok === false && !!error &&
                 /^[A-Z][A-Z0-9_]*$/.test(error.code) && typeof error.type === 'string' && typeof error.retryable === 'boolean' && typeof error.hint === 'string';
               if (!trustedRejection) throw new CliError('PROTOCOL_MISMATCH', 6);
+              enrichContractError(error!, status);
               if (error!.code === 'EXECUTION_OUTCOME_UNKNOWN') trustedRejection = false;
               const exitCode = error!.code === 'EXECUTION_OUTCOME_UNKNOWN' ? 6 : ({ 401: 3, 403: 4, 409: 5, 429: 6 } as Record<number, number>)[status] ?? 2;
               throw new CliError(error!.code, exitCode, error!.hint, envelope);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, expect, it, vi } from 'vitest';
-import { commandSpec, manifest } from '../src/commands.js';
+import { BUNDLED_SKILLS, commandSpec, manifest } from '../src/commands.js';
 import { CredentialStore } from '../src/auth/credentials.js';
 import { Session } from '../src/auth/session.js';
 import { HttpClient } from '../src/runtime/http.js';
@@ -197,5 +197,63 @@ it.runIf(process.platform === 'win32')('syncs only authenticated matching data a
     await writeFile(join(cache, file), JSON.stringify([]));
     await expect(run(directory, ...dry)).rejects.toMatchObject({ stdout: expect.stringContaining('CONTRACT_MISMATCH') });
     expect(requests).toBe(2);
+  } finally { server.close(); }
+});
+
+it('keeps all 19 bundled skills byte-for-byte identical between skills/ and build/mc-work/skills/ with single-channel docs', async () => {
+  const sourceSkillsRoot = join(import.meta.dirname, '../skills');
+  const marketSkillsRoot = join(root, 'skills');
+  const sourceNames = (await readdir(sourceSkillsRoot)).sort();
+  const marketNames = (await readdir(marketSkillsRoot)).sort();
+  const expectedNames = [...BUNDLED_SKILLS].sort();
+  expect(sourceNames).toEqual(expectedNames);
+  expect(marketNames).toEqual(expectedNames);
+  for (const name of expectedNames) {
+    const sourceContent = await readFile(join(sourceSkillsRoot, name, 'SKILL.md'), 'utf8');
+    const marketContent = await readFile(join(marketSkillsRoot, name, 'SKILL.md'), 'utf8');
+    expect(sourceContent).not.toContain('\r\n');
+    expect(marketContent).toBe(sourceContent);
+    expect(marketContent).toMatch(new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---\\n`));
+  }
+  const readme = await readFile(join(import.meta.dirname, '../README.md'), 'utf8');
+  expect(readme).toContain('沐晨市场（MC Work）安装（推荐单一渠道）');
+  expect(readme).toContain('mmos-cli.cmd');
+  const marketGuide = await readFile(join(root, 'SKILL.md'), 'utf8');
+  expect(marketGuide).toContain('mmos-cli doctor');
+  expect(marketGuide).toContain('mmos-cli.cmd');
+});
+
+it('runs unauthenticated doctor in market distribution without writing files or short-circuiting on LOGIN_REQUIRED', async () => {
+  const directory = await home();
+  const server = createServer((req, res) => {
+    if (req.url === '/api/v1/iam/cli/session') {
+      res.writeHead(401, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        ...result(null),
+        ok: false,
+        error: { type: 'authorization', code: 'AUTHENTICATION_REQUIRED', retryable: false, hint: 'Login required' },
+      }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address() as { port: number };
+    const origin = `http://127.0.0.1:${address.port}`;
+    await writeFile(join(directory, 'profiles.json'), JSON.stringify({ active: 'local', profiles: { local: { origin } } }));
+    const doctor = await run(directory, 'doctor');
+    const parsed = JSON.parse(doctor.stdout);
+    expect(parsed).toMatchObject({
+      ok: true,
+      data: {
+        profile: 'local',
+        origin,
+        distribution: 'market',
+        auth: { authenticated: false, status: 'unauthenticated', code: 'LOGIN_REQUIRED' },
+        connectivity: { reachable: true, cli_status: 'enabled', cli_enabled: true, http_status: 401 },
+        schema_cache: { mode: 'market', ready: false, error_code: 'SCHEMA_REQUIRED' },
+        session: null,
+      },
+    });
   } finally { server.close(); }
 });

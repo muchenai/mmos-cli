@@ -557,5 +557,61 @@ it('reports active OS secure store name in doctor output', async () => {
     profile: 'test',
     origin: context.origin,
     secure_store: context.store.backendName,
+    auth: { authenticated: true, status: 'authenticated' },
+    connectivity: { reachable: true, cli_status: 'enabled', cli_enabled: true, http_status: 200 },
   });
+});
+
+it('surfaces distinct 403 CSRF non-JSON and 503 CLI-disabled responses in compliant JSON envelopes', async () => {
+  let mode: 'csrf403' | 'disabled503' = 'csrf403';
+  const context = await setup((_request, response) => {
+    if (mode === 'csrf403') {
+      response.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+      response.end('<html><head><title>403 Forbidden</title></head><body><h1>Forbidden (403)</h1><p>CSRF verification failed. Request aborted. Cookie: sessionid=secret-cookie</p></body></html>');
+      return;
+    }
+    json(response, {
+      ...result(null),
+      ok: false,
+      error: { type: 'availability', code: 'CLI_UNAVAILABLE', retryable: false, hint: 'Request rejected' },
+    }, 503);
+  });
+
+  const csrfRes = await invoke(context.directory, ['auth', 'login', '--scopes', 'all:read', '--no-wait']);
+  expect(csrfRes.code).toBe(6);
+  const csrfBody = JSON.parse(csrfRes.stdout);
+  expect(csrfBody).toMatchObject({
+    ok: false,
+    data: null,
+    error: {
+      code: 'CSRF_REJECTED',
+      http_status: 403,
+      retryable: false,
+    },
+    meta: { contract_version: '1' },
+  });
+  expect(csrfBody.error.hint).toContain('403');
+  expect(csrfBody.error.hint).toContain('CSRF');
+  expect(csrfBody.error.response_summary).toContain('CSRF verification failed');
+  expect(csrfBody.error.response_summary).not.toContain('secret-cookie');
+  expect(csrfBody.error.response_summary).not.toContain('<html>');
+
+  mode = 'disabled503';
+  const disabledRes = await invoke(context.directory, ['auth', 'login', '--scopes', 'all:read', '--no-wait']);
+  expect(disabledRes.code).toBe(6);
+  const disabledBody = JSON.parse(disabledRes.stdout);
+  expect(disabledBody).toMatchObject({
+    ok: false,
+    data: null,
+    error: {
+      code: 'CLI_UNAVAILABLE',
+      http_status: 503,
+      retryable: false,
+      response_summary: 'CLI_UNAVAILABLE: Request rejected',
+    },
+    meta: { contract_version: '1' },
+  });
+  expect(disabledBody.error.hint).toContain('503');
+  expect(disabledBody.error.hint).toContain('CLI 开关未开启');
+  expect(disabledBody.error.hint).not.toBe(csrfBody.error.hint);
 });

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { HttpClient } from '../src/runtime/http.js';
+import { HttpClient, summarizeResponseBody } from '../src/runtime/http.js';
 import { result } from '../src/runtime/output.js';
 
 const path = '/api/v1/assistant/commands/requirement.create/invoke';
@@ -73,4 +73,98 @@ it('rejects foreign origin before sending a write', async () => {
     await expect(new HttpClient('http://localhost').request('http://other.test' + path, body)).rejects.toMatchObject({ code: 'ORIGIN_MISMATCH' });
     expect(fetcher).not.toHaveBeenCalled();
   } finally { fetcher.mockRestore(); }
+});
+
+it('distinguishes 403 non-JSON CSRF gateway block from 503 CLI disabled with http_status and sanitized summary', async () => {
+  const csrfHtml = `<!DOCTYPE html><html><head><title>403 Forbidden</title><style>body{color:red}</style></head>
+    <body><h1>Forbidden (403)</h1><p>CSRF verification failed. Request aborted.</p>
+    <p>Cookie: sessionid=supersecret123; csrftoken=tok999</p>
+    <p>Authorization: Bearer my-secret-token-value</p>
+    <script>alert('hidden')</script>${'padding '.repeat(100)}</body></html>`;
+  const disabledJson = {
+    ...result(null),
+    ok: false,
+    error: { type: 'availability', code: 'CLI_UNAVAILABLE', retryable: false, hint: 'Request rejected' },
+  };
+  const csrfContractJson = {
+    ...result(null),
+    ok: false,
+    error: { type: 'availability', code: 'CLI_UNAVAILABLE', retryable: false, hint: 'Request rejected' },
+  };
+  const fetcher = vi.spyOn(globalThis, 'fetch');
+  try {
+    fetcher.mockResolvedValueOnce(new Response(csrfHtml, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+    const err403 = await new HttpClient('http://localhost').request('/api/v1/iam/cli/device-requests', { scopes: ['all:read'] }).catch(e => e);
+    expect(err403).toMatchObject({ code: 'CSRF_REJECTED', exitCode: 6 });
+    expect(err403.envelope).toMatchObject({
+      ok: false,
+      data: null,
+      error: {
+        type: 'gateway_error',
+        code: 'CSRF_REJECTED',
+        http_status: 403,
+        retryable: false,
+      },
+      meta: { contract_version: '1' },
+    });
+    expect(err403.envelope.error.hint).toContain('403');
+    expect(err403.envelope.error.hint).toContain('CSRF');
+    expect(err403.envelope.error.hint).toContain('--scopes');
+    const summary403: string = err403.envelope.error.response_summary;
+    expect(summary403).toContain('CSRF verification failed');
+    expect(summary403.length).toBeLessThanOrEqual(200);
+    expect(summary403).not.toContain('<html>');
+    expect(summary403).not.toContain('<style>');
+    expect(summary403).not.toContain('supersecret123');
+    expect(summary403).not.toContain('tok999');
+    expect(summary403).not.toContain('my-secret-token-value');
+
+    fetcher.mockResolvedValueOnce(Response.json(disabledJson, { status: 503 }));
+    const err503 = await new HttpClient('http://localhost').request('/api/v1/iam/cli/device-requests', { scopes: ['all:read'] }).catch(e => e);
+    expect(err503).toMatchObject({ code: 'CLI_UNAVAILABLE', exitCode: 6 });
+    expect(err503.envelope.error).toMatchObject({
+      code: 'CLI_UNAVAILABLE',
+      http_status: 503,
+      response_summary: 'CLI_UNAVAILABLE: Request rejected',
+    });
+    expect(err503.envelope.error.hint).toContain('503');
+    expect(err503.envelope.error.hint).toContain('CLI 开关未开启');
+    expect(err503.envelope.error.hint).not.toBe(err403.envelope.error.hint);
+
+    fetcher.mockResolvedValueOnce(Response.json(csrfContractJson, { status: 403 }));
+    const err403Json = await new HttpClient('http://localhost').request('/api/v1/iam/cli/device-requests', { scopes: ['all:read'] }).catch(e => e);
+    expect(err403Json).toMatchObject({ code: 'CLI_UNAVAILABLE', exitCode: 4 });
+    expect(err403Json.envelope.error).toMatchObject({
+      code: 'CLI_UNAVAILABLE',
+      http_status: 403,
+      response_summary: 'CLI_UNAVAILABLE: Request rejected',
+    });
+    expect(err403Json.envelope.error.hint).toContain('403');
+    expect(err403Json.envelope.error.hint).toContain('CSRF');
+    expect(err403Json.envelope.error.hint).not.toBe(err503.envelope.error.hint);
+
+    fetcher.mockResolvedValueOnce(new Response('<html><title>503 Service Unavailable</title><body><p>CLI feature disabled</p></body></html>', { status: 503, headers: { 'Content-Type': 'text/html' } }));
+    const err503Html = await new HttpClient('http://localhost').request('/api/v1/iam/cli/session').catch(e => e);
+    expect(err503Html).toMatchObject({ code: 'CLI_UNAVAILABLE', exitCode: 6 });
+    expect(err503Html.envelope.error).toMatchObject({ http_status: 503 });
+    expect(err503Html.envelope.error.response_summary).toContain('CLI feature disabled');
+    expect(err503Html.envelope.error.response_summary).not.toContain('<html>');
+  } finally { fetcher.mockRestore(); }
+});
+
+it('redacts secrets, cookies, headers, JWTs and truncates oversized response summaries', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturevaluehere';
+  const raw = `Set-Cookie: sessionid=abc123; HttpOnly\nAuthorization: Bearer top-secret-bearer\nCSRF token missing with jwt=${jwt} csrfmiddlewaretoken=hidden_csrf_val ` + 'x'.repeat(400);
+  const summary = summarizeResponseBody(raw, 'text/plain')!;
+  expect(summary).toBeDefined();
+  expect(summary.length).toBeLessThanOrEqual(200);
+  expect(summary.endsWith('...')).toBe(true);
+  expect(summary).not.toContain('abc123');
+  expect(summary).not.toContain('top-secret-bearer');
+  expect(summary).not.toContain('signaturevaluehere');
+  expect(summary).not.toContain('hidden_csrf_val');
+  expect(summary).toContain('CSRF token missing');
+
+  const jsonSummary = summarizeResponseBody(JSON.stringify({ detail: 'CSRF Failed: CSRF token missing.', cookie: 'secret=1' }), 'application/json');
+  expect(jsonSummary).toBe('CSRF Failed: CSRF token missing.');
 });

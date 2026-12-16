@@ -63,7 +63,7 @@ export async function shortcut(
       const known = error as CliError;
       let status: Part['status'] = 'error';
       if (known.exitCode === 4) status = 'forbidden';
-      else if (['UNKNOWN_COMMAND', 'CLI_UNAVAILABLE', 'COMMAND_NOT_ENABLED'].includes(known.code)) status = 'unavailable';
+      else if (['UNKNOWN_COMMAND', 'CLI_UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'COMMAND_NOT_ENABLED'].includes(known.code)) status = 'unavailable';
       parts[name] = {
         status,
         read_at: new Date().toISOString(),

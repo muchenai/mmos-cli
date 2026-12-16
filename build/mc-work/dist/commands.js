@@ -1,6 +1,27 @@
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CliError } from './runtime/output.js';
+export const BUNDLED_SKILLS = [
+    'mmos-shared',
+    'mmos-project',
+    'mmos-quotation',
+    'mmos-acceptance',
+    'mmos-settlement',
+    'mmos-approval',
+    'mmos-output',
+    'mmos-attendance',
+    'mmos-operating',
+    'mmos-scheduling',
+    'mmos-finance',
+    'mmos-customer',
+    'mmos-organization',
+    'mmos-payroll',
+    'mmos-hr',
+    'mmos-hr-onboarding',
+    'mmos-hr-contracts',
+    'mmos-integration',
+    'mmos-iam-audit',
+];
 const manifestUrl = new URL('./manifest.json', import.meta.url);
 // Only the MC Work distribution loads command schemas from a verified per-profile cache.
 export const { catalog, ...manifest } = JSON.parse(readFileSync(manifestUrl, 'utf8'));
@@ -333,6 +354,135 @@ function findOptionValue(argv, optionName) {
     }
     return undefined;
 }
+export function singlePrimaryKeyAlias(spec) {
+    if (!spec || spec.risk === 'write')
+        return undefined;
+    const isGet = spec.cli_path[spec.cli_path.length - 1] === 'get' || spec.command_id.endsWith('.get');
+    if (!isGet)
+        return undefined;
+    const properties = spec.input_schema.properties;
+    if (Object.hasOwn(properties, 'id'))
+        return undefined;
+    const required = spec.input_schema.required ?? [];
+    if (required.length !== 1)
+        return undefined;
+    const target = required[0];
+    if (!target.endsWith('_id') || !Object.hasOwn(properties, target))
+        return undefined;
+    return target;
+}
+function levenshtein(a, b) {
+    if (a === b)
+        return 0;
+    if (!a.length)
+        return b.length;
+    if (!b.length)
+        return a.length;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    let curr = new Array(b.length + 1);
+    for (let i = 1; i <= a.length; i++) {
+        curr[0] = i;
+        for (let j = 1; j <= b.length; j++) {
+            const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+            curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        }
+        [prev, curr] = [curr, prev];
+    }
+    return prev[b.length];
+}
+function formatSuggestionList(suggestions) {
+    const formatted = suggestions.map(flag => `--${flag}`);
+    if (formatted.length === 1)
+        return `Did you mean ${formatted[0]}?`;
+    if (formatted.length === 2)
+        return `Did you mean ${formatted[0]} or ${formatted[1]}?`;
+    return `Did you mean ${formatted.slice(0, -1).join(', ')} or ${formatted[formatted.length - 1]}?`;
+}
+function unsupportedFlagHint(flagName, flagKinds, spec) {
+    const aliasTarget = singlePrimaryKeyAlias(spec);
+    const globalSet = new Set(globalFlags);
+    let primaryFlags;
+    let commandMetaFlags;
+    if (spec) {
+        const required = new Set(spec.input_schema.required ?? []);
+        const allSchemaFlags = Object.keys(spec.input_schema.properties).map(key => key.replaceAll('_', '-'));
+        const requiredFlags = [...required].filter(key => Object.hasOwn(spec.input_schema.properties, key)).map(key => key.replaceAll('_', '-'));
+        const optionalFlags = allSchemaFlags.filter(flag => !requiredFlags.includes(flag));
+        primaryFlags = [...requiredFlags, ...optionalFlags];
+        const primarySet = new Set(primaryFlags);
+        commandMetaFlags = [...flagKinds.keys()].filter(flag => !globalSet.has(flag) && !primarySet.has(flag) && !(aliasTarget && flag === 'id'));
+    }
+    else {
+        primaryFlags = [...flagKinds.keys()].filter(flag => !globalSet.has(flag));
+        commandMetaFlags = [];
+    }
+    const searchPool = [...primaryFlags, ...commandMetaFlags];
+    const dashed = flagName.toLowerCase().replaceAll('_', '-');
+    const compact = dashed.replaceAll('-', '');
+    const suggestions = [];
+    if (searchPool.includes(dashed)) {
+        suggestions.push(dashed);
+    }
+    if (!suggestions.length) {
+        const compactMatch = searchPool.find(cand => cand.replaceAll('-', '') === compact);
+        if (compactMatch)
+            suggestions.push(compactMatch);
+    }
+    if (!suggestions.length && primaryFlags.includes(`${dashed}-id`)) {
+        suggestions.push(`${dashed}-id`);
+    }
+    if (!suggestions.length && dashed === 'id') {
+        const idFlags = primaryFlags.filter(flag => flag.endsWith('-id'));
+        if (idFlags.length > 0)
+            suggestions.push(...idFlags.slice(0, 3));
+    }
+    if (!suggestions.length && dashed.endsWith('-id')) {
+        const idFlags = primaryFlags.filter(flag => flag.endsWith('-id'));
+        const rankedId = idFlags
+            .map(cand => ({ cand, dist: Math.min(levenshtein(dashed, cand), levenshtein(compact, cand.replaceAll('-', ''))) }))
+            .filter(item => item.dist <= 2)
+            .sort((a, b) => a.dist - b.dist);
+        if (rankedId.length > 0) {
+            suggestions.push(...rankedId.slice(0, 3).map(item => item.cand));
+        }
+        else if (idFlags.length === 1) {
+            suggestions.push(idFlags[0]);
+        }
+    }
+    if (!suggestions.length) {
+        const primarySet = new Set(primaryFlags);
+        const allCandidates = [...searchPool, ...globalFlags.filter(flag => flagKinds.has(flag))];
+        const ranked = allCandidates
+            .map(cand => {
+            const dist = Math.min(levenshtein(dashed, cand), levenshtein(compact, cand.replaceAll('-', '')));
+            const maxDist = Math.max(1, Math.min(3, Math.floor(Math.max(dashed.length, cand.length) / 3)));
+            return { cand, dist, maxDist, isPrimary: primarySet.has(cand) };
+        })
+            .filter(item => item.dist <= item.maxDist && item.dist < Math.max(dashed.length, item.cand.length))
+            .sort((a, b) => a.dist - b.dist || (a.isPrimary === b.isPrimary ? 0 : a.isPrimary ? -1 : 1));
+        suggestions.push(...ranked.slice(0, 3).map(item => item.cand));
+    }
+    const parts = [`Unsupported flag --${flagName}.`];
+    if (suggestions.length > 0)
+        parts.push(formatSuggestionList(suggestions));
+    const listed = primaryFlags.length > 0 ? primaryFlags : commandMetaFlags;
+    if (listed.length > 0) {
+        const preview = listed.slice(0, 10).map(flag => `--${flag}`).join(', ');
+        if (listed.length > 10 && spec) {
+            parts.push(`Allowed flags: ${preview}, ... (run "mmos-cli schema ${spec.command_id}" for all flags)`);
+        }
+        else if (listed.length > 10) {
+            parts.push(`Allowed flags: ${preview}, ...`);
+        }
+        else {
+            parts.push(`Allowed flags: ${preview}`);
+        }
+    }
+    else {
+        parts.push(`Allowed global flags: ${[...flagKinds.keys()].map(flag => `--${flag}`).join(', ')}`);
+    }
+    return parts.join(' ');
+}
 function buildFlagKinds(path, spec) {
     const kinds = new Map([
         ['profile', 'value'],
@@ -360,6 +510,11 @@ function buildFlagKinds(path, spec) {
         for (const [key, field] of Object.entries(spec.input_schema.properties)) {
             const flagName = key.replaceAll('_', '-');
             kinds.set(flagName, parameterType(field, spec.input_schema) === 'boolean' ? 'schema-boolean' : 'value');
+        }
+        const aliasTarget = singlePrimaryKeyAlias(spec);
+        if (aliasTarget && path.join(' ') !== 'operation plan') {
+            const field = spec.input_schema.properties[aliasTarget];
+            kinds.set('id', parameterType(field, spec.input_schema) === 'boolean' ? 'schema-boolean' : 'value');
         }
         return kinds;
     }
@@ -491,7 +646,7 @@ export function parseCommand(argv) {
             throw new CliError('DUPLICATE_FLAG');
         const kind = flagKinds.get(name);
         if (!kind)
-            throw new CliError('UNSUPPORTED_FLAG', 2, `Unsupported flag ${name}`);
+            throw new CliError('UNSUPPORTED_FLAG', 2, unsupportedFlagHint(name, flagKinds, spec));
         if (kind === 'boolean') {
             flags[name] = true;
         }
@@ -520,11 +675,20 @@ export function parseCommand(argv) {
     if (id && key !== 'operation plan') {
         const active = commandSpec(id);
         const properties = active.input_schema.properties;
+        const aliasTarget = singlePrimaryKeyAlias(active);
+        const aliasFlag = aliasTarget?.replaceAll('_', '-');
         allowed = ['data', 'dry-run', ...Object.keys(properties).map(prop => prop.replaceAll('_', '-'))];
+        if (aliasTarget && aliasFlag) {
+            allowed.push('id');
+            if (flags.id !== undefined && flags[aliasFlag] !== undefined) {
+                throw new CliError('PARAMETER_CONFLICT', 2, `Cannot specify both --id and --${aliasFlag}; use --${aliasFlag}`);
+            }
+        }
         if (active.pagination_mode === 'offset')
             allowed.push('page-all', 'max-pages');
         for (const [name, field] of Object.entries(properties)) {
-            const value = flags[name.replaceAll('_', '-')];
+            const flagName = name.replaceAll('_', '-');
+            const value = flags[flagName] !== undefined ? flags[flagName] : (name === aliasTarget ? flags.id : undefined);
             const actualType = parameterType(field, active.input_schema);
             if (value === undefined)
                 continue;
@@ -715,7 +879,7 @@ export function parseCommand(argv) {
     }
     for (const flag of Object.keys(flags)) {
         if (![...globalFlags, ...allowed].includes(flag))
-            throw new CliError('UNSUPPORTED_FLAG', 2, `Unsupported flag ${flag}`);
+            throw new CliError('UNSUPPORTED_FLAG', 2, unsupportedFlagHint(flag, flagKinds, spec));
     }
     if (flags['max-pages'] !== undefined && (!/^\d+$/.test(String(flags['max-pages'])) || Number(flags['max-pages']) < 1 || Number(flags['max-pages']) > 100))
         throw new CliError('INVALID_MAX_PAGES');

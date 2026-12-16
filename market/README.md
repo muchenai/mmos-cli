@@ -1,5 +1,11 @@
 # MMOS CLI 维护与上架
 
+## 渠道与技能基线约定
+
+- **单一推荐渠道**：终端用户与 MC Work 员工统一通过**沐晨市场**安装与升级 `mmos-cli` 及内置指南，禁止与 `npm install --global @muchenai/mmos-cli` 双渠道并存，避免市场目录在 `PATH` 中遮蔽 npm 全局版引发版本冲突，以及本地手工副本与市场包 skills 漂移。
+- **Windows 入口约定**：Windows PowerShell 默认脚本策略会拦截 npm 全局生成的 `.ps1` 包装脚本；沐晨市场与 Windows 命令行统一沿用 `.cmd` 入口（`mmos-cli.cmd`）。
+- **Skills 权威基线**：仓库根目录 `skills/` 为 19 个随仓技能的唯一权威源；`pnpm build:market` 会自动校验技能清单完整性、YAML frontmatter 与 LF 换行符，并将 `skills/*/SKILL.md` 逐字节同步到 `build/mc-work/skills/`，单测同时强制核验零差异。
+
 ## 发布前检查
 
 1. 服务端命令或认证字段变更时，在独立仓库执行 [契约同步](../README.md#更新服务端契约)，核对目标 MMOS 部署与所选提交。在已有命令未改变的前提下，服务端新增命令不会影响旧版客户端。新命令需要更新 CLI 后才能使用。

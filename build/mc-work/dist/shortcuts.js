@@ -37,7 +37,7 @@ export async function shortcut(kind, params, query) {
             let status = 'error';
             if (known.exitCode === 4)
                 status = 'forbidden';
-            else if (['UNKNOWN_COMMAND', 'CLI_UNAVAILABLE', 'COMMAND_NOT_ENABLED'].includes(known.code))
+            else if (['UNKNOWN_COMMAND', 'CLI_UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'COMMAND_NOT_ENABLED'].includes(known.code))
                 status = 'unavailable';
             parts[name] = {
                 status,

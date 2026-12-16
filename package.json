@@ -1,6 +1,6 @@
 {
   "name": "@muchenai/mmos-cli",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Employee-delegated command-line client for MMOS",
   "repository": "github:muchenai/mmos-cli",
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },

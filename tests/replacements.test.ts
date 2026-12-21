@@ -19,6 +19,7 @@ const expected: Record<string, string[]> = {
     'application.pmo.create', 'application.direct-initiate',
     'subproject.inheritance', 'subproject.application.save',
     'subproject.application.submit', 'approval.subproject.approve', 'subproject.application.direct-initiate',
+    'application.unified',
   ],
   'quotation.signing.confirm': ['project.signing.get', 'project.signing.update'],
   'acceptance.group.approve': ['approval.pending-inbox', 'approval.get', 'approval.acceptance.approve'],
@@ -57,6 +58,7 @@ it('只公布 15 个旧业务入口的正式命令及其当前契约', () => {
 it('离线指引给出子项目分流和验收业务版本来源', () => {
   const project = replacementGuide([commandSpec('project.create')]).items[0];
   for (const field of [
+    'application.unified', 'SAVE', 'SUBMIT', 'DIRECT',
     'parent_id', 'parent_version', 'inheritance_token', 'project_name', 'pm_id',
     'application_id', 'version', 'can_submit', 'can_direct_initiate',
   ]) {

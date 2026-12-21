@@ -647,3 +647,27 @@ it('attaches structured update status to whoami when server returns CLI version 
   expect(withoutPolicy.code).toBe(0);
   expect(JSON.parse(withoutPolicy.stdout).data).toEqual({ instance_id: 'instance', grant_id: 'grant' });
 });
+
+
+it.each([{ id: 28, requirement_id: 8 }, { id: 28, application_id: 9, submission_round: 2 }])(
+  'keeps the document and round in a controlled file download %j', async params => {
+    const calls: {path: string; body: unknown}[] = [];
+    const context = await setup((request, response) => {
+      let body = '';
+      request.on('data', chunk => { body += chunk; });
+      request.on('end', () => {
+        calls.push({path: request.url!, body: JSON.parse(body)});
+        response.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        response.end('attachment');
+      });
+    });
+    await context.store.save({ origin: context.origin, instance_id: 'instance', tokens: tokens() });
+    const payload = join(context.directory, 'payload.json');
+    const output = join(context.directory, 'image.png');
+    await writeFile(payload, JSON.stringify(params));
+    const response = await invoke(context.directory, ['call', 'file.download', '--data', '@' + payload, '--output', output]);
+    expect(response.code).toBe(0);
+    expect(calls).toEqual([{ path: '/api/v1/assistant/commands/file.download/download', body: {params, operation_revision: '1'} }]);
+    expect(await readFile(output, 'utf8')).toBe('attachment');
+  },
+);

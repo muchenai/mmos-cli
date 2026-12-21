@@ -23,6 +23,8 @@ description: Query, preview, and govern MMOS fine-grained IAM authorization, use
   - `iam.person-link.create`（`iam:person-link:write`）
 - **明确排除**：飞书 SSO 登录/回调、浏览器 Session 退出与 `/api/v1/iam/cli/*` 凭据自管理路由不在业务命令清单中。
 
-## 2. 安全审计（1 条命令）
+## 2. 安全与操作审计（3 条命令）
 
 - `audit security-events`（`audit:security-events:read`）：按操作人、动作、结果与日期范围查询安全审计事件日志，自动遵守服务端本人/全量审计可见范围。
+- `audit operations list`（受限只读 `audit:operations:read`）：查询全系统业务操作审计日志。
+- `audit operations export`（受限导出 `audit:operations:export`）：按条件导出脱敏业务操作记录（返回 JSON `csv` 字段）。注：`audit:operations:*` 不在 `all:read` 预设中，按需显式授权。

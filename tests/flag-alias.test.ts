@@ -102,7 +102,7 @@ describe('single primary-key get --id alias & UNSUPPORTED_FLAG hints', () => {
       expect.objectContaining({
         code: 'UNSUPPORTED_FLAG',
         exitCode: 2,
-        message: expect.stringContaining('Did you mean --contract-id?'),
+        message: expect.stringMatching(/Did you mean --contract-id\b/),
       }),
     );
   });

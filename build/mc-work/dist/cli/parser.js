@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CliError } from '../runtime/output.js';
-import { catalog, commandSpec, disabledHint, hasReplacements, isDownloadSpec, levenshtein, manifest, suggestStrings, } from './manifest.js';
+import { catalog, commandSpec, disabledHint, hasReplacements, isDownloadSpec, levenshtein, manifest, suggestStrings, virtualMultipartFileField, } from './manifest.js';
 import { containsNullByte, describeFieldExpectation, matchesField, parameterType, validateParams } from './validator.js';
 const globalFlags = ['profile', 'json', 'format', 'help', 'version'];
 const globalValueFlags = new Set(['profile', 'format']);
@@ -169,10 +169,18 @@ function unsupportedFlagHint(flagName, flagKinds, spec) {
   let primaryFlags;
   let commandMetaFlags;
   if (spec) {
+    const virtualFile = virtualMultipartFileField(spec);
+    const virtualFileFlag = virtualFile?.field.replaceAll('_', '-');
     const required = new Set(spec.input_schema.required ?? []);
     const allSchemaFlags = Object.keys(spec.input_schema.properties).map(key => key.replaceAll('_', '-'));
-    const requiredFlags = [...required].filter(key => Object.hasOwn(spec.input_schema.properties, key)).map(key => key.replaceAll('_', '-'));
-    const optionalFlags = allSchemaFlags.filter(flag => !requiredFlags.includes(flag));
+    const requiredFlags = [
+      ...[...required].filter(key => Object.hasOwn(spec.input_schema.properties, key)).map(key => key.replaceAll('_', '-')),
+      ...(virtualFile?.required && virtualFileFlag ? [virtualFileFlag] : []),
+    ];
+    const optionalFlags = [
+      ...allSchemaFlags.filter(flag => !requiredFlags.includes(flag)),
+      ...(virtualFile && !virtualFile.required && virtualFileFlag ? [virtualFileFlag] : []),
+    ];
     primaryFlags = [...requiredFlags, ...optionalFlags];
     const primarySet = new Set(primaryFlags);
     commandMetaFlags = [...flagKinds.keys()].filter(flag => !globalSet.has(flag) && !primarySet.has(flag) && !(aliasTarget && flag === 'id'));
@@ -278,16 +286,20 @@ export function formatCommandHelp(path, argv) {
     return null;
   const spec = resolveHelpSpec(path, argv);
   if (spec) {
+    const virtualFile = virtualMultipartFileField(spec);
     const required = new Set(spec.input_schema.required ?? []);
     const entries = Object.entries(spec.input_schema.properties);
     const ordered = [
       ...entries.filter(([k]) => required.has(k)),
       ...entries.filter(([k]) => !required.has(k)),
     ];
-    const reqUsage = ordered
+    const reqParts = ordered
       .filter(([k]) => required.has(k))
-      .map(([k, field]) => `--${k.replaceAll('_', '-')} <${describeFieldExpectation(field, spec.input_schema)}>`)
-      .join(' ');
+      .map(([k, field]) => `--${k.replaceAll('_', '-')} <${describeFieldExpectation(field, spec.input_schema)}>`);
+    if (virtualFile?.required) {
+      reqParts.push(`--${virtualFile.field.replaceAll('_', '-')} <string (file path)>`);
+    }
+    const reqUsage = reqParts.join(' ');
     const alias = singlePrimaryKeyAlias(spec);
     const lines = [
       `mmos-cli ${spec.cli_path.join(' ')} (${spec.command_id})${spec.title_zh ? ` — ${spec.title_zh}` : ''}`,
@@ -301,12 +313,20 @@ export function formatCommandHelp(path, argv) {
     if (spec.confirmation_mode === 'session') {
       lines.push(`Confirmation: requires ERP Session confirmation via "mmos-cli operation plan --command-id ${spec.command_id} --data @payload.json".`);
     }
-    if (ordered.length > 0) {
+    if (ordered.length > 0 || virtualFile) {
       lines.push('', 'Parameters:');
+      if (virtualFile?.required) {
+        const flag = `--${virtualFile.field.replaceAll('_', '-')}`;
+        lines.push(`  ${flag.padEnd(24)} (required) string (file path)`);
+      }
       for (const [key, field] of ordered) {
         const flag = `--${key.replaceAll('_', '-')}`;
         const reqTag = required.has(key) ? 'required' : 'optional';
         lines.push(`  ${flag.padEnd(24)} (${reqTag}) ${describeFieldExpectation(field, spec.input_schema)}`);
+      }
+      if (virtualFile && !virtualFile.required) {
+        const flag = `--${virtualFile.field.replaceAll('_', '-')}`;
+        lines.push(`  ${flag.padEnd(24)} (optional) string (file path)`);
       }
     }
     const opts = ['--data @file.json|-', '--dry-run'];
@@ -356,6 +376,9 @@ function buildFlagKinds(path, spec) {
       const flagName = key.replaceAll('_', '-');
       kinds.set(flagName, parameterType(field, spec.input_schema) === 'boolean' ? 'schema-boolean' : 'value');
     }
+    const virtualFile = virtualMultipartFileField(spec);
+    if (virtualFile)
+      kinds.set(virtualFile.field.replaceAll('_', '-'), 'value');
     const aliasTarget = singlePrimaryKeyAlias(spec);
     if (aliasTarget && path.join(' ') !== 'operation plan') {
       const field = spec.input_schema.properties[aliasTarget];
@@ -582,6 +605,13 @@ export function parseCommand(argv) {
         params[name] = value;
       }
     }
+    const virtualFile = virtualMultipartFileField(active);
+    if (virtualFile) {
+      const fileFlag = virtualFile.field.replaceAll('_', '-');
+      allowed.push(fileFlag);
+      if (flags[fileFlag] !== undefined)
+        params[virtualFile.field] = flags[fileFlag];
+    }
     if (active.risk === 'write')
       allowed.push('idempotency-key');
     if (isDownloadSpec(active))
@@ -601,12 +631,20 @@ export function parseCommand(argv) {
     if (typeof flags['command-id'] !== 'string')
       throw new CliError('MISSING_PARAMETER', 2, 'Required parameter command_id (pass --command-id ID)');
     id = commandSpec(flags['command-id']).command_id;
-    const properties = commandSpec(id).input_schema.properties;
+    const planSpec = commandSpec(id);
+    const properties = planSpec.input_schema.properties;
     allowed.push(...Object.keys(properties).map(prop => prop.replaceAll('_', '-')));
+    const virtualFile = virtualMultipartFileField(planSpec);
+    if (virtualFile) {
+      const fileFlag = virtualFile.field.replaceAll('_', '-');
+      allowed.push(fileFlag);
+      if (flags[fileFlag] !== undefined)
+        params[virtualFile.field] = flags[fileFlag];
+    }
     for (const [name, field] of Object.entries(properties)) {
       const flagName = name.replaceAll('_', '-');
       const value = flags[flagName];
-      const actualType = parameterType(field, commandSpec(id).input_schema);
+      const actualType = parameterType(field, planSpec.input_schema);
       if (value === undefined)
         continue;
       if (actualType === 'array' || actualType === 'object') {

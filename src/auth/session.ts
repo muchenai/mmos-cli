@@ -201,6 +201,8 @@ export class Session {
       spec.operation_revision,
       spec.binary_spec?.file_field ?? 'file',
       spec.binary_spec?.max_bytes ?? 20 * 1024 * 1024,
+      undefined,
+      spec.binary_spec?.file_optional === true,
     ));
   }
   private async authenticated<T>(action: (token:string) => Promise<T>): Promise<T> {

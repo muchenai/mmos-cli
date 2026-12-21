@@ -1,6 +1,6 @@
 ---
 name: mmos-hr-contracts
-description: Query and manage MMOS onboarding contracts, historical contract ledgers, and contract renewals.
+description: Query and manage MMOS onboarding contracts, historical contract ledgers, renewals, electronic contract templates, dispatch rules, signing entities, batches, and Fadada signing workflows.
 ---
 
 # mmos-hr-contracts — 入职合同、历史合同台账与合同续签
@@ -29,3 +29,14 @@ description: Query and manage MMOS onboarding contracts, historical contract led
 - 普通写：`hr renewal discover`、`hr renewal confirmer assign`
 - 高危决策与签署（强制 ERP Session 确认，计划摘要自动脱敏不展示薪资金额）：
   - `hr.renewal.signing`、`hr.renewal.transfer-to-hr`、`hr.renewal.employee-decision`、`hr.renewal.pm-decision`、`hr.renewal.restart`、`hr.renewal.manual-result`、`hr.renewal.manual-complete`
+
+## 4. 电子合同模板、派发规则、批量发起与法大大签署（2.18）
+
+- **合同模板与版本**（`hr:contract-template:read` / `manage`）：
+  - 查询与变量目录：`hr contract-templates list/get/variables/versions`（`get` 支持 `--id` 别名映射到 `--template-id`）。
+  - 创建模板与上传新版底稿（multipart，**`--file PATH` 必填**，上限 10 MB）：`hr contract-templates create --code CODE --name NAME --contract-type TYPE --file tpl.docx --idempotency-key KEY`、`hr contract-templates versions upload --template-id ID --file tpl.docx --idempotency-key KEY`。
+  - 下载与 PDF 预览（须提供 `--output PATH`）：`hr contract-templates versions download`、`hr contract-templates versions preview-pdf`。
+- **派发规则与签约主体**：`hr.contract-dispatch-rules.*`、`hr.contract-signing-entities.*`。
+- **合同批次、法大大签署与场景**（`hr:contract-batch:read` 与 `hr:contract-scenario:read` 为受限只读 scope，`all:read` 不包含）：
+  - `hr.contract-batches.*`（`get` 支持 `--id` 别名映射到 `--batch-id`，`preview-pdf` 须提供 `--output PATH`）、`hr.contracts.*`、`hr.contract-scenarios.*`。
+  - 模板发布/作废、批量发起、解约/作废签署等高危写操作强制走 `operation plan/get/execute` ERP Session 确认。

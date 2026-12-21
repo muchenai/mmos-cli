@@ -218,3 +218,113 @@ it('marks revoked upload credentials invalid through the existing Session authen
   expect(state.auth_invalid).toBe(true);
   expect(save).toHaveBeenCalledOnce();
 });
+
+it('supports file.upload without project_id for REQUIREMENT_ATTACHMENT and verifies null project_id receipt', async () => {
+  const parsed = parseCommand([
+    'file', 'upload',
+    '--purpose', 'REQUIREMENT_ATTACHMENT',
+    '--file', 'spec.pdf',
+    '--idempotency-key', 'req-att-1',
+  ]);
+  expect(parsed.id).toBe('file.upload');
+  expect(parsed.params).toEqual({ purpose: 'REQUIREMENT_ATTACHMENT', file: 'spec.pdf' });
+
+  let body = '';
+  const { session, file } = await setup(async (request, response) => {
+    expect(request.url).toBe('/api/v1/assistant/files/upload');
+    for await (const chunk of request) body += chunk.toString('utf8');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({
+      ok: true,
+      data: {
+        file_id: 99,
+        project_id: null,
+        original_name: '中文.pdf',
+        purpose: 'REQUIREMENT_ATTACHMENT',
+        size: 9,
+        content_type: 'application/pdf',
+      },
+      meta,
+    }));
+  });
+  const response = await session.upload({ purpose: 'REQUIREMENT_ATTACHMENT', file }, 'req-att-1');
+  expect(response.data).toEqual({
+    file_id: 99,
+    project_id: null,
+    original_name: '中文.pdf',
+    purpose: 'REQUIREMENT_ATTACHMENT',
+    size: 9,
+    content_type: 'application/pdf',
+  });
+  expect(body).not.toContain('name="project_id"');
+  expect(body).toContain('name="purpose"\r\n\r\nREQUIREMENT_ATTACHMENT');
+  expect(body).toContain('filename="中文.pdf"');
+});
+
+it('supports virtual required --file flag on hr.contract-templates multipart commands and strips file from params_json', async () => {
+  expect(() => parseCommand([
+    'hr', 'contract-templates', 'create',
+    '--code', 'TPL-01',
+    '--name', '标准劳动合同',
+    '--contract-type', 'LABOR',
+    '--idempotency-key', 'tpl-1',
+  ])).toThrowError(expect.objectContaining({
+    code: 'MISSING_PARAMETER',
+    exitCode: 2,
+    message: expect.stringContaining('--file'),
+  }));
+
+  const createCmd = parseCommand([
+    'hr', 'contract-templates', 'create',
+    '--code', 'TPL-01',
+    '--name', '标准劳动合同',
+    '--contract-type', 'LABOR',
+    '--file', 'template.docx',
+    '--idempotency-key', 'tpl-1',
+  ]);
+  expect(createCmd.id).toBe('hr.contract-templates.create');
+  expect(createCmd.params).toEqual({
+    code: 'TPL-01',
+    name: '标准劳动合同',
+    contract_type: 'LABOR',
+    file: 'template.docx',
+  });
+
+  const versionCmd = parseCommand([
+    'hr', 'contract-templates', 'versions', 'upload',
+    '--template-id', '12',
+    '--file', 'v2.docx',
+    '--publish-immediately', 'true',
+    '--idempotency-key', 'tpl-v2',
+  ]);
+  expect(versionCmd.id).toBe('hr.contract-templates.versions.upload');
+  expect(versionCmd.params).toEqual({
+    template_id: 12,
+    publish_immediately: true,
+    file: 'v2.docx',
+  });
+
+  let body = '';
+  const { session, file } = await setup(async (request, response) => {
+    expect(request.url).toBe('/api/v1/assistant/commands/hr.contract-templates.create/upload');
+    for await (const chunk of request) body += chunk.toString('utf8');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({
+      ok: true,
+      command: 'hr.contract-templates.create',
+      data: { id: 12, code: 'TPL-01' },
+      meta,
+    }));
+  });
+
+  const uploaded = await session.uploadCommand(
+    'hr.contract-templates.create',
+    { code: 'TPL-01', name: '标准劳动合同', contract_type: 'LABOR', file },
+    'tpl-1',
+  );
+  expect(uploaded.data).toEqual({ id: 12, code: 'TPL-01' });
+  expect(body).toContain('name="params_json"');
+  expect(body).toContain('"code":"TPL-01"');
+  expect(body).not.toContain('"file":');
+  expect(body).toContain('name="file"; filename="中文.pdf"');
+});

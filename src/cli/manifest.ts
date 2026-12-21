@@ -207,6 +207,13 @@ export function isDownloadSpec(spec: CommandSpec): boolean {
   return spec.transport === 'download' || spec.transport === 'export' || spec.command_id === 'file.download';
 }
 
+export function virtualMultipartFileField(spec: CommandSpec): { field: string; required: boolean } | undefined {
+  if (spec.transport !== 'multipart') return undefined;
+  const field = spec.binary_spec?.file_field;
+  if (!field || Object.hasOwn(spec.input_schema.properties, field)) return undefined;
+  return { field, required: spec.binary_spec?.file_optional !== true };
+}
+
 export function expandRequestedScopes(requested?: string[]): string[] {
   if (requested === undefined) {
     // Consent can narrow these scopes. The server checks the employee's current permissions on every call.

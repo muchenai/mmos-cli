@@ -354,6 +354,31 @@ it('call file.download reads its payload and streams to the explicit output', as
   expect(await readFile(output, 'utf8')).toBe('downloaded bytes');
   expect(JSON.parse(response.stdout).data.bytes).toBe(16);
 });
+it('file download routes extended context parameters to commands/file.download/download', async () => {
+  const requests: Array<{ method?: string; url?: string; body: string }> = [];
+  const context = await setup((request, response) => {
+    let body = '';
+    request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      requests.push({ method: request.method, url: request.url, body });
+      response.writeHead(200, { 'Content-Type': 'application/pdf' });
+      response.end('%PDF-req');
+    });
+  });
+  await context.store.save({ origin: context.origin, instance_id: 'instance', tokens: tokens() });
+  const output = join(context.directory, 'req-att.pdf');
+  const response = await invoke(context.directory, [
+    'file', 'download', '--id', '23', '--requirement-id', '9', '--preview', 'true', '--output', output,
+  ]);
+  expect(response.code).toBe(0);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].method).toBe('POST');
+  expect(requests[0].url).toBe('/api/v1/assistant/commands/file.download/download');
+  expect(JSON.parse(requests[0].body)).toMatchObject({
+    params: { id: 23, requirement_id: 9, preview: true },
+  });
+  expect(await readFile(output, 'utf8')).toBe('%PDF-req');
+});
 
 it('transmits write revision and key once, preserves PATCH, and looks up by command/key', async () => {
   const calls: {path:string;body:unknown}[] = [];

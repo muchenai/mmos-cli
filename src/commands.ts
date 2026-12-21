@@ -11,6 +11,7 @@ export {
   listScopes,
   manifest,
   replacementGuide,
+  virtualMultipartFileField,
   type CommandSpec,
   type DomainMeta,
   type Field,

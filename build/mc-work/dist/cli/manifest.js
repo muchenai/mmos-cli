@@ -109,6 +109,14 @@ export function replacementGuide(specs) {
 export function isDownloadSpec(spec) {
   return spec.transport === 'download' || spec.transport === 'export' || spec.command_id === 'file.download';
 }
+export function virtualMultipartFileField(spec) {
+  if (spec.transport !== 'multipart')
+    return undefined;
+  const field = spec.binary_spec?.file_field;
+  if (!field || Object.hasOwn(spec.input_schema.properties, field))
+    return undefined;
+  return { field, required: spec.binary_spec?.file_optional !== true };
+}
 export function expandRequestedScopes(requested) {
   if (requested === undefined) {
     const enabled = (manifest.scopes ?? []).filter(item => item.availability === 'available');

@@ -10,7 +10,7 @@ import { enrichContractError } from './http.js';
 import { normalizeOrigin } from './profile.js';
 
 interface Timeouts { connect: number; idle: number; total: number }
-export interface Receipt { file_id: number; project_id: number; original_name: string; content_type: string; size: number; purpose: string }
+export interface Receipt { file_id: number; project_id: number | null; original_name: string; content_type: string; size: number; purpose: string }
 
 export async function uploadFile(
   origin: string, token: string, params: Record<string, unknown>, key: string, revision: string,
@@ -29,7 +29,14 @@ export async function uploadFile(
     const name = basename(String(params.file));
     if (/[\r\n"\\]/.test(name)) throw new CliError('INVALID_FILE_NAME');
     const boundary = `mmos-${randomUUID()}`;
-    const fields = { project_id: params.project_id, purpose: params.purpose, idempotency_key: key, operation_revision: revision };
+    const hasProjectId = params.project_id !== undefined && params.project_id !== null;
+    const expectedProjectId = hasProjectId ? params.project_id : null;
+    const fields: Record<string, unknown> = {
+      ...(hasProjectId ? { project_id: params.project_id } : {}),
+      purpose: params.purpose,
+      idempotency_key: key,
+      operation_revision: revision,
+    };
     const prefix = Buffer.from(Object.entries(fields).map(([field, value]) =>
       `--${boundary}\r\nContent-Disposition: form-data; name="${field}"\r\n\r\n${value}\r\n`).join('') +
       `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`);
@@ -67,7 +74,7 @@ export async function uploadFile(
               throw new CliError(error!.code, exitCode, error!.hint, envelope);
             }
             const data = envelope.data;
-            if (!data || !Number.isSafeInteger(data.file_id) || data.file_id < 1 || data.project_id !== params.project_id || data.purpose !== params.purpose ||
+            if (!data || !Number.isSafeInteger(data.file_id) || data.file_id < 1 || data.project_id !== expectedProjectId || data.purpose !== params.purpose ||
               data.original_name !== name || data.size !== stat.size || typeof data.content_type !== 'string') throw new CliError('PROTOCOL_MISMATCH', 6);
             // Emit only the server-owned minimal receipt fields.
             resolve({ ok: true, data: { file_id: data.file_id, project_id: data.project_id, original_name: data.original_name,
@@ -118,10 +125,15 @@ export async function uploadCommand(
   fileField = 'file',
   maxBytes = 20 * 1024 * 1024,
   timeouts: Timeouts = { connect: 15_000, idle: 15_000, total: 120_000 },
+  fileOptional = false,
 ): Promise<Envelope<unknown>> {
   const url = new URL(`/api/v1/assistant/commands/${encodeURIComponent(commandId)}/upload`, normalizeOrigin(origin));
   const rawFile = params[fileField];
   const hasFile = typeof rawFile === 'string' && rawFile.length > 0;
+  if (!hasFile && !fileOptional) {
+    const flag = `--${fileField.replaceAll('_', '-')}`;
+    throw new CliError('MISSING_PARAMETER', 2, `Required parameter ${fileField} (pass ${flag}: expected string (file path))`);
+  }
   const filePath = hasFile ? rawFile : '';
   let file: Awaited<ReturnType<typeof open>> | null = null;
   if (hasFile) {

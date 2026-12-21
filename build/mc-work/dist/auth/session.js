@@ -210,7 +210,7 @@ export class Session {
       throw new CliError('PROTOCOL_MISMATCH', 6);
     validateParams(spec.command_id, params);
     invocationPayload({ id: spec.command_id, path: spec.cli_path, params, flags: { 'idempotency-key': key }, format: 'json' }, params);
-    return this.authenticated(token => uploadCommand(this.http.origin, spec.command_id, token, params, key, spec.operation_revision, spec.binary_spec?.file_field ?? 'file', spec.binary_spec?.max_bytes ?? 20 * 1024 * 1024));
+    return this.authenticated(token => uploadCommand(this.http.origin, spec.command_id, token, params, key, spec.operation_revision, spec.binary_spec?.file_field ?? 'file', spec.binary_spec?.max_bytes ?? 20 * 1024 * 1024, undefined, spec.binary_spec?.file_optional === true));
   }
   async authenticated(action) {
     const token = await this.token();

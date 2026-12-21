@@ -43,7 +43,7 @@ pnpm test
 
 ## 更新与恢复
 
-0.2.7 沿用 MMOS2.0 `de94ff76` 命令清单（729 条命令，与当前正式环境 `https://mmos.muchenai.com` 一致），在 0.2.6 基础上新增服务端驱动版本更新检测（请求携带 `X-MMOS-CLI-Version` / `X-MMOS-CLI-Distribution`，并在 `doctor` 与 `whoami` 透出 `data.update` 升级状态与沐晨市场更新指引）。再次同步契约时，先比较所有命令的输入、权限和确认要求，再决定是否需要保留历史兼容摘要；未知的清单仍会被拒绝。
+0.3.0 已同步至 MMOS2.0 `a8d6256d` 命令清单（909 条命令、293 个 scope，覆盖 2.17 薪酬全链路、2.18 电子合同与法大大签署、2.19 统一立项与审计导出），并适配了 `file.upload` 可选 `project_id`（`REQUIREMENT_ATTACHMENT`）、`file.download` 扩展参数命令下载路由及 `hr.contract-templates.*` 必填 `--file` 上传协议。注意：市场版强校验命令数与清单 SHA-256，推送主干并触发市场更新前需确认正式环境 `https://mmos.muchenai.com` 已部署对应 909 命令版本的 MMOS2.0 服务端；再次同步契约时，先比较所有命令的输入、权限和确认要求，再决定是否需要保留历史兼容摘要；未知的清单仍会被拒绝。
 
 更新版本后运行 `pnpm build:market`，确认扩展清单版本与 `node build/mc-work/dist/main.js --version` 一致。将源码和 `build/mc-work` 一起提交。CI 会重新构建并检查发布目录有无遗漏。推送前检查差异，避免将个人配置、凭据或业务数据放入公开仓库。
 

@@ -1,5 +1,5 @@
 import { CliError } from '../runtime/output.js';
-import { commandSpec } from './manifest.js';
+import { commandSpec, virtualMultipartFileField } from './manifest.js';
 export function resolvedField(field, schema) {
   if (!field.$ref)
     return field;
@@ -194,17 +194,27 @@ export function containsNullByte(value) {
   return false;
 }
 export function validateParams(id, params) {
-  const schema = commandSpec(id).input_schema;
+  const spec = commandSpec(id);
+  const schema = spec.input_schema;
+  const virtualFile = virtualMultipartFileField(spec);
   if (!params || typeof params !== 'object' || Array.isArray(params))
     throw new CliError('INVALID_PARAMS');
   const object = params;
-  const missing = (schema.required ?? []).filter(required => !Object.hasOwn(object, required));
+  const requiredFields = [
+    ...(schema.required ?? []),
+    ...(virtualFile?.required ? [virtualFile.field] : []),
+  ];
+  const missing = requiredFields.filter(required => !Object.hasOwn(object, required));
   if (missing.length > 0) {
     const first = missing[0];
     const firstFlag = `--${first.replaceAll('_', '-')}`;
     if (missing.length === 1) {
       const field = schema.properties[first];
-      const expected = field ? `: expected ${describeFieldExpectation(field, schema)}` : '';
+      const expected = field
+        ? `: expected ${describeFieldExpectation(field, schema)}`
+        : first === virtualFile?.field
+          ? ': expected string (file path)'
+          : '';
       throw new CliError('MISSING_PARAMETER', 2, `Required parameter ${first} (pass ${firstFlag}${expected})`);
     }
     const allFlags = missing.map(key => `--${key.replaceAll('_', '-')}`).join(', ');
@@ -213,8 +223,20 @@ export function validateParams(id, params) {
   for (const [key, value] of Object.entries(object)) {
     if (key.includes('\0'))
       throw new CliError('INVALID_PARAMETER', 2, 'Parameters must not contain NUL bytes');
+    if (virtualFile && key === virtualFile.field) {
+      if (!virtualFile.required && (value === undefined || value === null))
+        continue;
+      if (typeof value !== 'string' || value.length === 0 || value.includes('\0')) {
+        const flag = `--${key.replaceAll('_', '-')}`;
+        throw new CliError('INVALID_PARAMETER', 2, `Invalid parameter ${key} (${flag}): expected string (file path)`);
+      }
+      continue;
+    }
     if (!Object.hasOwn(schema.properties, key)) {
-      const allowedKeys = Object.keys(schema.properties).slice(0, 10).join(', ');
+      const allowedKeys = [
+        ...Object.keys(schema.properties),
+        ...(virtualFile ? [virtualFile.field] : []),
+      ].slice(0, 10).join(', ');
       throw new CliError('UNKNOWN_PARAMETER', 2, `Unknown parameter ${key}${allowedKeys ? `. Allowed parameters: ${allowedKeys}` : ''}`);
     }
     if (containsNullByte(value))

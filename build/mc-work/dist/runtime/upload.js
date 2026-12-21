@@ -29,7 +29,10 @@ export async function uploadFile(origin, token, params, key, revision, timeouts 
     if (/[\r\n"\\]/.test(name))
       throw new CliError('INVALID_FILE_NAME');
     const boundary = `mmos-${randomUUID()}`;
-    const fields = { project_id: params.project_id, purpose: params.purpose, idempotency_key: key, operation_revision: revision };
+    const requirement = params.purpose === 'REQUIREMENT_ATTACHMENT';
+    if (requirement ? params.project_id != null : params.project_id == null)
+      throw new CliError('INVALID_PARAMETER', 2, 'Project ID is required only for project files');
+    const fields = { ...(requirement ? {} : { project_id: params.project_id }), purpose: params.purpose, idempotency_key: key, operation_revision: revision };
     const prefix = Buffer.from(Object.entries(fields).map(([field, value]) => `--${boundary}\r\nContent-Disposition: form-data; name="${field}"\r\n\r\n${value}\r\n`).join('') +
       `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`);
     const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
@@ -71,7 +74,7 @@ export async function uploadFile(origin, token, params, key, revision, timeouts 
               throw new CliError(error.code, exitCode, error.hint, envelope);
             }
             const data = envelope.data;
-            if (!data || !Number.isSafeInteger(data.file_id) || data.file_id < 1 || data.project_id !== params.project_id || data.purpose !== params.purpose ||
+            if (!data || !Number.isSafeInteger(data.file_id) || data.file_id < 1 || data.project_id !== (params.project_id ?? null) || data.purpose !== params.purpose ||
               data.original_name !== name || data.size !== stat.size || typeof data.content_type !== 'string')
               throw new CliError('PROTOCOL_MISMATCH', 6);
             resolve({ ok: true, data: { file_id: data.file_id, project_id: data.project_id, original_name: data.original_name,

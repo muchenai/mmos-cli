@@ -58,7 +58,8 @@ it('只公布 15 个旧业务入口的正式命令及其当前契约', () => {
 it('离线指引给出子项目分流和验收业务版本来源', () => {
   const project = replacementGuide([commandSpec('project.create')]).items[0];
   for (const field of [
-    'application.unified', 'parent_id', 'parent_version', 'inheritance_token', 'project_name', 'pm_id',
+    'application.unified', 'SAVE', 'SUBMIT', 'DIRECT',
+    'parent_id', 'parent_version', 'inheritance_token', 'project_name', 'pm_id',
     'application_id', 'version', 'can_submit', 'can_direct_initiate',
   ]) {
     expect(project.reason).toContain(field);

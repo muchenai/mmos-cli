@@ -119,8 +119,8 @@ describe('server-driven CLI version update detection', () => {
       });
       res.writeHead(401, {
         'Content-Type': 'application/json',
-        'X-MMOS-CLI-Latest-Version': '0.3.0',
-        'X-MMOS-CLI-Min-Version': '0.2.8',
+        'X-MMOS-CLI-Latest-Version': '99.1.0',
+        'X-MMOS-CLI-Min-Version': '99.0.0',
       });
       res.end(JSON.stringify({
         ...result(null),
@@ -139,8 +139,8 @@ describe('server-driven CLI version update detection', () => {
     expect(marketBody.data.auth).toMatchObject({ authenticated: false, status: 'unauthenticated' });
     expect(marketBody.data.connectivity).toMatchObject({ reachable: true, cli_status: 'enabled', http_status: 401 });
     expect(marketBody.data.update).toMatchObject({
-      latest_version: '0.3.0',
-      min_version: '0.2.8',
+      latest_version: '99.1.0',
+      min_version: '99.0.0',
       update_available: true,
       update_required: true,
       status: 'update_required',

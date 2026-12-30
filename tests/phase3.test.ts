@@ -29,8 +29,8 @@ describe('Phase 3 Approval Governance, Organization & Payroll CLI contract', () 
   it('filters approval, organization, and payroll domains with expected counts and gating', () => {
     expect(filterManifest({ domain: 'approval', list: true }).items.length).toBe(37);
     expect(commandSpec('approval.progress').domain).toBe('approval');
-    expect(filterManifest({ domain: 'organization', list: true }).items.length).toBe(30);
-    expect(filterManifest({ domain: 'payroll', list: true }).items.length).toBe(54);
+    expect(filterManifest({ domain: 'organization', list: true }).items.length).toBe(32);
+    expect(filterManifest({ domain: 'payroll', list: true }).items.length).toBe(185);
 
     const payrollUpload = commandSpec('payroll.position-cost.import.upload');
     expect(payrollUpload.transport).toBe('multipart');

@@ -1,28 +1,23 @@
 ---
 name: mmos-payroll
-description: Query and operate MMOS payroll Phase 1 & Phase 2 workflows (entities, profiles, social security, subsidies, attendance fusion, commissions, housing fund & intern liability coverage, funding forecasts, monthly salary trial, statutory tax/fund imports, tax filings, closing, and payslips).
+description: Query and maintain MMOS payroll cost-grade rates, position costs, monthly payroll trial, statutory/social security, subsidies, commissions, arrears, coverage, funding, closing, payslips, settlement, and tax filings.
 ---
 
-Use `mmos-cli schema --domain payroll --list` (and `org.calendar.statutory-paid.*` under `--domain organization`) to inspect all 185 payroll commands and parameter schemas.
+Use `mmos-cli schema --domain payroll --list` (185 commands) to inspect all payroll commands.
 
 ## Rules & Workflows
 
-1. **Privacy, Permissions & Audit**: Never write plaintext salary figures, bank card numbers, or full ID numbers to external logs or scratch files. Sensitive operations require `payroll.*` all-scope grants (`payroll.export_sensitive_payroll` for plaintext reveals/exports), and commands with `confirmation_mode: "session"` require `operation plan` -> `operation confirm`.
-2. **Cost Grades & Position Costs**:
-   - Cost-grade rates: `payroll.cost-grade-rates.list [--month YYYY-MM]` and Session-confirmed `payroll.cost-grade-rates.update`.
-   - Position costs: `payroll.position-cost.{list,options,summary,changes}`, `payroll.position-cost.batch.{preview,apply}`, `payroll.position-cost.import.{upload,apply}`.
-3. **Phase 1 Foundations (Entities, Profiles, Cards, Social Security, Subsidies, Attendance Fusion)**:
-   - Payroll entities & scopes: `payroll.entities.*` and `payroll.tax-filings.scope.*`.
-   - Salary profiles & versions: `payroll.profile.{list,get,create}`, `payroll.profile.version.create`, `payroll.profile.conflict.resolve`, `payroll.profile.line-segment.add`, `payroll.profile.identity.save`, `payroll.card.*`.
-   - Social security (5 insurances): `payroll.social.*` (profiles, change tasks, payment imports, monthly reconciliation, overdue company-borne ledger).
-   - Subsidies & retention tenure: `payroll.subsidies.*` and `payroll.retention.*`.
-   - Attendance fusion & seal: `payroll.attendance-fusion.*` (precheck, baseline freeze, resigned import, fuse, seal).
-4. **Phase 2 Core Loops (Coverage, Commissions, Funding, Monthly Trial, Statutory, Closing, Payslips)**:
-   - Statutory paid holidays (`N`): `org.calendar.statutory-paid.{get,save}` (`--company-id`, `--month YYYY-MM`, `--paid-dates`, `--source-ref`).
-   - Housing fund & intern liability coverage: `payroll.coverage.desk`, writes `payroll.coverage.{config,generate,profile,request,submit,bill-stage,incident-note}`, Session-confirmed `payroll.coverage.{receipt,bill-confirm,export,retry}`, and multipart `payroll.coverage.{evidence,bill-import,incident-file}`.
-   - Profit commissions & PM loss carry-forward: `payroll.commissions.*` (Phase 1 workbench) and `payroll.profit-commissions.*` (Phase 2 batches, losses, allocations, publication).
-   - 8-9th big-number funding forecast (with 3 attached employer estimates + income tax): `payroll.funding.{list,detail,generate,retry-notice}`.
-   - Monthly salary trial (58 columns `A`..`BF`): `payroll.monthly-trial.{get,save-adjustment,import-arrears}` and `payroll.monthly-trial.rate-approve` (when mid-month rate changes occur with `O < L`).
-   - Statutory tax/fund imports & multi-entity tax filings: `payroll.statutory.*` and `payroll.tax-filings.*`.
-   - Salary closing & Feishu terminal/correction approval: `payroll.closing.{dashboard,collect-native,prepare,bind-approval,sync-approval,waive-tax,archive,reopen,approval-attachment}` (`reopen` is Session-confirmed and requires a verified Feishu correction approval).
-   - Payslip register & bank/tax settlements: `payroll.payslips.{list,summary,reconcile,retry-generation,deliver,retry-delivery,resolve-dispute,bank-options,export}`.
+1. **Field-level privacy & restricted scopes**: All `PositionCost*` and payroll responses carry live field-level access; masked or invisible salary/cost figures remain `null` and must never be replaced with `0`. Payroll Phase 2 read/export scopes (`payroll:monthly-trial:read`, `payroll:statutory:read`, `payroll:subsidies:read`, `payroll:commissions:read`, `payroll:social-security:read`, `payroll:coverage:read`, `payroll:funding:read`, `payroll:closing:read`, `payroll:payslips:*`, `payroll:settlement:export-read`, `payroll:tax-filings:*`, `payroll:arrears:template`, `payroll:profit-commissions:*`) are restricted and excluded from `all:read`; add them explicitly when using `--scopes`. Never log salary/cost payloads to external files.
+2. **Cost-grade rates**: Read via `payroll.cost-grade-rates.list [--month YYYY-MM]` and update via Session-confirmed `payroll.cost-grade-rates.update` using the exact `expected_version` string and decimal string `daily_rate`.
+3. **Position costs batch & file import**:
+   - Query via `payroll.position-cost.{list,options,summary,changes}`; preview via `payroll.position-cost.batch.preview`, apply via Session-confirmed `payroll.position-cost.batch.apply` with exact `preview_digest`, and retry downstream recalculations via `payroll.position-cost.changes.retry`.
+   - File import: upload via `payroll.position-cost.import.upload` (`--file PATH --idempotency-key KEY`) to obtain `archive_id`, then preview/apply via Session-confirmed `payroll.position-cost.import`.
+4. **Monthly payroll lifecycle (2.17 Phase 1/2)**:
+   - **Entities & profiles**: `payroll.entity.list`, `payroll.profile.detail`, `payroll.profile.version.create`. Use the current version when resolving a profile conflict.
+   - **Paid holidays & trial**: inspect `org.calendar.statutory-paid.get` by company and month. For `org.calendar.statutory-paid.save` supply the source reference and check the paid dates. Review `payroll.monthly-trial.list` and `payroll.monthly-trial.reconcile` before `payroll.monthly-trial.rate-approve` (current version, source reference and reason).
+   - **Attendance fusion**: `payroll.attendance-fusion.precheck.run`, `baseline.freeze`, `build`, `seal`. Resigned import uses multipart `--file`.
+   - **Statutory & social security**: `payroll.statutory.*` (`stage` uses multipart `--files`), `payroll.social-security.*` (`tasks.complete` uses `--receipt`, `payments.preview/confirm` use `--files`).
+   - **Subsidies, commissions & arrears**: `payroll.subsidies.*`, `payroll.commissions.pm-losses.list`, `payroll.commissions.trial`, `payroll.arrears.template` (download with `--output`).
+   - **Coverage**: inspect `payroll.coverage.workspace` and `payroll.coverage.precheck` before generation. Use `payroll.coverage.config` for policy changes, `payroll.coverage.incident-note` for notes and `payroll.coverage.incident-file` for evidence (`--file`). Receipt, bill confirmation, export and retry require a session plan.
+   - **Funding & closing**: check `payroll.funding.list` and `payroll.closing.status`. For `payroll.closing.lock`, verify the calculation ID, digest and approval reference. Reopening requires a session plan with the current revision, version, reason and approval reference.
+   - **Payslips, settlement & tax filings**: for `payroll.payslips.*`, `payroll.settlement.*` and `payroll.tax-filings.*`, inspect the export job status before requesting `download --job-id ID --output PATH`. Only file downloads take `--output`.

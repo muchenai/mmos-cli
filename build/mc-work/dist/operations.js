@@ -9,7 +9,7 @@ export function requireEnabled(commandId) {
 export function requireConfirmation(commandId) {
   requireEnabled(commandId);
   if (commandSpec(commandId).confirmation_mode === 'session')
-    throw new CliError('CONFIRMATION_REQUIRED', 10, `请先运行 operation plan --command-id ${commandId} --data @payload.json，再 operation get --id UUID，在返回的 confirmation_url 完成 Session 确认，然后 operation execute --id UUID --idempotency-key KEY。Session 确认不证明真人在场。禁止 --yes 跳过。`);
+    throw new CliError('CONFIRMATION_REQUIRED', 10, `请先运行 operation plan --command-id ${commandId} --data @payload.json，核对影响范围。PENDING 时在 confirmation_url 完成确认，用 operation get --id UUID 复核。仅在 CONFIRMED 后单独运行 operation execute --id UUID --idempotency-key KEY。禁止 --yes 跳过。`);
 }
 function normalizePlanConfirmationUrl(response, origin) {
   if (!origin)
@@ -52,7 +52,10 @@ export async function operation(command, session) {
       throw new CliError('PLAN_NOT_SUPPORTED');
     const response = await session.request(`${base}/plans`, { command_id: spec.command_id, operation_revision: spec.operation_revision, params: command.params });
     const normalized = normalizePlanConfirmationUrl(response, session.http?.origin);
-    process.exitCode = 10;
+    if (normalized.data?.status === 'PENDING')
+      process.exitCode = 10;
+    else if (normalized.data?.status !== 'CONFIRMED')
+      throw new CliError('PROTOCOL_MISMATCH', 6);
     return normalized;
   }
   const path = `${base}/plans/${command.flags.id}`;

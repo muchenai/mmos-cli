@@ -5,7 +5,7 @@ description: Read MMOS invoices, receipts, receivables and billing requests.
 
 Use settlement invoices/receipts/receivables/billing-requests and settlement summary --project-id. Use receivables --outstanding-only to request the server projection. Financially invisible fields remain null. Never convert them to zero or recompute money using binary floating point. File download requires an exact file ID and --output local-path. Server filenames never choose local paths. Existing output files require explicit --overwrite.
 
-Follow `mmos-shared` for login scopes, `mmos-cli schema` discovery, bounded pagination (`--page-all`, exit 12), explicit idempotency keys, Session-confirmed `operation plan/get/execute` (exit 10), and `EXECUTION_OUTCOME_UNKNOWN` recovery (exit 6).
+Follow `mmos-shared` for login scopes, `mmos-cli schema` discovery, bounded pagination (`--page-all`, exit 12), explicit idempotency keys, `operation plan/get/execute` (exit 10 for pending confirmation), and `EXECUTION_OUTCOME_UNKNOWN` recovery (exit 6).
 
 Use decimal strings for every amount. settlement.invoice.register-receipt sets cumulative_amount on an invoice. settlement.income.create records actual income and settlement.income.allocate adds allocations using cash_entry_id. Preserve these field and ID meanings. invoice.reverse rechecks all related projects. Income creation and invoice receipt registration require a valid bank_account_id. Income creation accepts paired transaction_reference and reference_scope. Field access is rechecked for previews, execution and receipts.
 

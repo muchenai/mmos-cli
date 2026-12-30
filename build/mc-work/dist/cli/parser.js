@@ -38,7 +38,7 @@ const BUILTIN_HELP = {
   'skills list': 'Usage: mmos-cli skills list\nLists all 19 bundled MMOS domain guides.',
   'skills read': 'Usage: mmos-cli skills read NAME\nReads a bundled skill guide (start with mmos-shared).',
   'operation': 'mmos-cli operation plan|get|execute|result',
-  'operation plan': 'Usage: mmos-cli operation plan --command-id ID --data @payload.json [--dry-run]\nCreates an ERP Session confirmation plan for a sensitive operation (exit 10).',
+  'operation plan': 'Usage: mmos-cli operation plan --command-id ID --data @payload.json [--dry-run]\nCreates a plan without executing it. PENDING requires web confirmation (exit 10). CONFIRMED is ready for explicit execution (exit 0).',
   'operation get': 'Usage: mmos-cli operation get --id UUID\nReads the confirmation status and confirmation_url of a plan.',
   'operation execute': 'Usage: mmos-cli operation execute --id UUID --idempotency-key KEY\nExecutes a confirmed plan with an explicit idempotency key.',
   'operation result': 'Usage: mmos-cli operation result --command-id ID --idempotency-key KEY\nQueries the execution receipt after EXECUTION_OUTCOME_UNKNOWN.',

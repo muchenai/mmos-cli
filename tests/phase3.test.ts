@@ -30,7 +30,7 @@ describe('Phase 3 Approval Governance, Organization & Payroll CLI contract', () 
     expect(filterManifest({ domain: 'approval', list: true }).items.length).toBe(37);
     expect(commandSpec('approval.progress').domain).toBe('approval');
     expect(filterManifest({ domain: 'organization', list: true }).items.length).toBe(32);
-    expect(filterManifest({ domain: 'payroll', list: true }).items.length).toBe(185);
+    expect(filterManifest({ domain: 'payroll', list: true }).items.length).toBe(206);
 
     const payrollUpload = commandSpec('payroll.position-cost.import.upload');
     expect(payrollUpload.transport).toBe('multipart');
@@ -58,6 +58,7 @@ describe('Phase 3 Approval Governance, Organization & Payroll CLI contract', () 
       'payroll.coverage.export',
       'payroll.coverage.bill-confirm',
       'payroll.closing.reopen',
+      'payroll.cost-grade-center.reevaluations.publish',
     ]) {
       expect(commandSpec(sensitiveId).confirmation_mode).toBe('session');
       expect(() => requireConfirmation(sensitiveId)).toThrow(CliError);

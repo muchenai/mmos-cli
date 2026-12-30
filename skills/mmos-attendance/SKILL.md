@@ -8,9 +8,10 @@ Use `mmos-cli schema --domain attendance --list` to discover all monthly attenda
 Use `mmos-cli attendance +month --month YYYY-MM [--owner-pm-id ID]` to inspect capabilities, monthly attendance records, person summaries, and duplicate flags in one bounded shortcut.
 
 PM Monthly Attendance:
+- For project members, use `attendance project member --project-id ID --month YYYY-MM` with `attendance:read`. Use `--page-all` for bounded pagination and check `missing_count`.
 - Reads (`attendance:read`): `attendance project effective`, `attendance months capabilities/owners/targets/roster/summary/duplicates/list/get/effective/effective-targets/changes`, `attendance month-change get`, `attendance scopes options/list`.
 - Ordinary writes (`attendance:write`, require `--idempotency-key`): `attendance months ensure`, `attendance month-change create` (UUID idempotency key), `attendance month-change preview`, `attendance month-change retry` (UUID idempotency key), `attendance scopes create/update`.
-- Session-confirmed sensitive mutations (`operation plan` -> ERP Session confirm -> `operation execute`): `attendance.month-change.confirm`, `attendance.month-change.cancel`, `attendance.months.fill`, `attendance.month-effective.edit` (`attendance:submit`), and `attendance.months.duplicates.reconcile` (`attendance:reconcile`).
+- Sensitive mutations (`operation plan` -> verify `CONFIRMED` -> `operation execute`): `attendance.month-change.confirm`, `attendance.month-change.cancel`, `attendance.months.fill`, `attendance.month-effective.edit` (`attendance:submit`), and `attendance.months.duplicates.reconcile` (`attendance:reconcile`).
 
 Part-Time Settlements:
 - Reads (`part-time-settlement:read`): `part-time-settlement list/get`, `part-time-settlement lines list`, `part-time-settlement line candidates/remark`, `part-time-settlement history confirmation`, and binary attachment download `part-time-settlement attachment download --record-id ID --attachment-index N --output PATH`.

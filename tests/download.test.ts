@@ -28,6 +28,43 @@ it('preserves existing files unless overwrite is explicit',async()=>{
  await downloadFile(origin,'/file','secret',output,true);
  expect(await readFile(output,'utf8')).toBe('new');
 });
+it('returns only the preview fields defined for each batch download', async () => {
+  const origin = await setup((_req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'X-MMOS-Preview-Fingerprint': 'sample-digest',
+      'X-MMOS-Preview-Token': 'sample-receipt',
+      'X-MMOS-Sample-Person-Id': '19',
+      'X-MMOS-Sample-Item-Key': 'row-2',
+      'Set-Cookie': 'unrelated=test',
+    });
+    res.end('%PDF');
+  });
+  const preview = { preview_fingerprint: 'sample-digest', sample_person_id: 19, sample_item_key: 'row-2' };
+  for (const [id, expected] of [
+    ['hr.certificate-batches.preview-pdf', { ...preview, preview_token: 'sample-receipt' }],
+    ['hr.contract-batches.preview-pdf', preview],
+    ['hr.certificate-records.pdf', {}],
+  ] as const) {
+    const output = join(directory, id + '.pdf');
+    const receipt = await downloadFile(origin, `/api/v1/assistant/commands/${id}/download`, 'test', output);
+    expect(receipt).toEqual({ output, bytes: 4, ...expected });
+    expect(await readFile(output, 'utf8')).toBe('%PDF');
+  }
+});
+
+it('keeps the previous PDF when the certificate preview receipt is incomplete', async () => {
+  const origin = await setup((_req, res) => {
+    res.writeHead(200, { 'X-MMOS-Preview-Fingerprint': 'digest', 'X-MMOS-Sample-Person-Id': '19' });
+    res.end('new');
+  });
+  const output = join(directory, 'previous.pdf');
+  await writeFile(output, 'previous');
+  await expect(downloadFile(origin, '/api/v1/assistant/commands/hr.certificate-batches.preview-pdf/download',
+    'test', output, true)).rejects.toMatchObject({ code: 'PROTOCOL_MISMATCH' });
+  expect(await readFile(output, 'utf8')).toBe('previous');
+  expect(await readdir(directory)).toEqual(['previous.pdf']);
+});
 it('cleans temporary files on oversize, redirects and idle timeouts',async()=>{
  const origin=await setup((req,res)=>{
   if(req.url==='/large'){res.setHeader('Content-Length','100000001');res.end();}

@@ -12,4 +12,4 @@
 
 - 用 `mmos-cli schema --search 关键词 --list` 查找命令，执行前用 `mmos-cli schema 命令ID` 核对参数。高频单主键 `get` 子命令兼容 `--id` 别名（如 `output jobs get --id 854` 等价于 `--job-id 854`），传入非法参数时可按 `UNSUPPORTED_FLAG` 的 `hint` 建议修正。先查后办，不猜测人员或项目 ID。缓存就绪后 `--dry-run` 只校验本地参数。
 - Windows 终端若 PowerShell 策略拦截 `.ps1`，请直接调用 `mmos-cli.cmd`（沐晨市场单一渠道安装默认使用 `.cmd` 入口，请勿与 npm 全局版并存）。
-- 按员工授权和实际业务权限操作。写入前确认对象和内容，高风险操作必须由本人在 MMOS 网页确认。结果未知时按原命令和原幂等键查询回执，禁止自动重试或换键重发。
+- 按员工授权和实际业务权限操作。高风险操作先用 `operation plan` 核对影响范围。`PENDING` 需本人在 MMOS 网页确认。`CONFIRMED` 表示计划已确认，仍需明确授权后单独执行。结果未知时按原命令和原幂等键查询回执，禁止自动重试或换键重发。

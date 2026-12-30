@@ -100,6 +100,29 @@ export async function downloadFile(origin, path, token, output, overwrite = fals
       void reader.cancel().catch(() => { });
       reader.releaseLock();
     }
+    const receipt = { output: destination, bytes };
+    const certificate = path === '/api/v1/assistant/commands/hr.certificate-batches.preview-pdf/download';
+    if (certificate || path === '/api/v1/assistant/commands/hr.contract-batches.preview-pdf/download') {
+      const fingerprint = response.headers.get('X-MMOS-Preview-Fingerprint');
+      const person = response.headers.get('X-MMOS-Sample-Person-Id');
+      const item = response.headers.get('X-MMOS-Sample-Item-Key');
+      if (!fingerprint)
+        throw new CliError('PROTOCOL_MISMATCH', 6);
+      receipt.preview_fingerprint = fingerprint;
+      if (person !== null) {
+        if (!/^[1-9]\d*$/.test(person) || !Number.isSafeInteger(Number(person)))
+          throw new CliError('PROTOCOL_MISMATCH', 6);
+        receipt.sample_person_id = Number(person);
+      }
+      if (item)
+        receipt.sample_item_key = item;
+      if (certificate) {
+        const previewToken = response.headers.get('X-MMOS-Preview-Token');
+        if (!previewToken || !person)
+          throw new CliError('PROTOCOL_MISMATCH', 6);
+        receipt.preview_token = previewToken;
+      }
+    }
     await file.sync();
     await file.close();
     file = undefined;
@@ -117,7 +140,7 @@ export async function downloadFile(origin, path, token, output, overwrite = fals
       }
       await unlink(temporary);
     }
-    return { output: destination, bytes };
+    return receipt;
   }
   catch (error) {
     controller.abort();

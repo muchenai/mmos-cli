@@ -451,9 +451,9 @@ it.each(['proxy HTML', 'truncated JSON', 'disconnect'] as const)('recovers commi
 });
 
 const planId = '11111111-1111-1111-1111-111111111111';
-it('plans from a Chinese payload path preserving decimal strings and returns exit10 with original envelope', async () => {
+it.each([['PENDING', 10], ['CONFIRMED', 0]] as const)('creates a %s plan without executing and preserves decimal strings', async (status, exitCode) => {
   const calls: {path:string;body:unknown}[]=[];
-  const responseEnvelope = result({id:planId,command_id:'settlement.income.create',status:'PENDING',confirmation_url:`/cli/plans/${planId}`});
+  const responseEnvelope = result({id:planId,command_id:'settlement.income.create',status,confirmed_via_grant:status==='CONFIRMED',confirmation_url:`/cli/plans/${planId}`});
   const context=await setup(async(request,response)=>{
     let body=''; for await(const chunk of request) body+=chunk.toString('utf8');
     calls.push({path:request.url!,body:JSON.parse(body)}); json(response,responseEnvelope);
@@ -463,7 +463,7 @@ it('plans from a Chinese payload path preserving decimal strings and returns exi
   const params={business_date:'2026-11-13',summary:'中文收入',income:'9007199254740993.01'};
   await writeFile(file,JSON.stringify(params));
   const response=await invoke(context.directory,['operation','plan','--command-id','settlement.income.create','--data',`@${file}`]);
-  expect(response.code).toBe(10);expect(response.stderr).toBe('');expect(JSON.parse(response.stdout)).toEqual({
+  expect(response.code).toBe(exitCode);expect(response.stderr).toBe('');expect(JSON.parse(response.stdout)).toEqual({
     ...responseEnvelope,
     data: { ...responseEnvelope.data, confirmation_url: `${context.origin}/cli/plans/${planId}` },
   });

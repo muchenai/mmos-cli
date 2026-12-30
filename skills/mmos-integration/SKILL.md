@@ -5,12 +5,14 @@ description: Inspect MMOS runtime status, manage controlled files, and operate F
 
 # mmos-integration — 受控文件、系统运行状态与飞书/外部集成
 
-使用 `mmos-cli schema --domain integration` 查看全部集成域 95 条命令（92 可用 + 3 明确停用）；使用 `mmos-cli scopes list --domain integration` 查看独立 scope。
+使用 `mmos-cli schema --domain integration` 查看全部集成域 96 条命令（93 可用 + 3 明确停用）。使用 `mmos-cli scopes list --domain integration` 查看独立 scope。
 
 ## 1. 运行状态与受控文件
 
 - `integration runtime-status`（`integration:runtime-status:read`）：只读查看系统组件心跳与后台任务状态。
 - `file info --file-id ID`、`file download --id ID --output PATH`、`file preview --file-id ID --output PATH`、`file upload --project-id ID --purpose PURPOSE --file PATH --idempotency-key KEY`。
+- 需求附件需 `file:write` 和 `requirement:write`。用 `file upload --purpose REQUIREMENT_ATTACHMENT --file PATH --idempotency-key KEY`，不传 `--project-id`。下载时按需提供 `--requirement-id` 或 `--application-id` 和提交轮次。
+- 飞书审批附件用 `integration feishu approvals attachment download --instance-code CODE --attachment-index N --output PATH`，索引从 0 开始。
 
 ## 2. 合同同步、候选人同步、财务审批、项目群与项目激励
 

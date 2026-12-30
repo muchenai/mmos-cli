@@ -1,9 +1,9 @@
 ---
 name: mmos-hr-contracts
-description: Query and manage MMOS onboarding contracts, historical contract ledgers, renewals, electronic contract templates, dispatch rules, signing entities, batches, and Fadada signing workflows.
+description: Manage MMOS onboarding and historical contracts, renewals, templates, dispatch rules, signing entities, Fadada batches, certificates and school documents.
 ---
 
-# mmos-hr-contracts — 入职合同、历史合同台账与合同续签
+# mmos-hr-contracts — 合同、续签、证明与学校文件
 
 使用 `mmos-cli schema --domain hr --search contract` 或 `--search renewal` 查看精确参数与响应结构。
 
@@ -39,4 +39,11 @@ description: Query and manage MMOS onboarding contracts, historical contract led
 - **派发规则与签约主体**：`hr.contract-dispatch-rules.*`、`hr.contract-signing-entities.*`。
 - **合同批次、法大大签署与场景**（`hr:contract-batch:read` 与 `hr:contract-scenario:read` 为受限只读 scope，`all:read` 不包含）：
   - `hr.contract-batches.*`（`get` 支持 `--id` 别名映射到 `--batch-id`，`preview-pdf` 须提供 `--output PATH`）、`hr.contracts.*`、`hr.contract-scenarios.*`。
-  - 模板发布/作废、批量发起、解约/作废签署等高危写操作强制走 `operation plan/get/execute` ERP Session 确认。
+  - 跨公司换签先查 `hr.contract-scenarios.person-contracts.list`，再用 `cross-company-resign.batch-preflight` 逐人核对后按授权 `batch-dispatch`。社保专项确认用 `hr.contract-scenarios.social-security-confirmations.batch-create`。
+  - 用 `hr.contract-batches.get` 核对失败明细。仅明确失败且未建任务时用 `items.retry`，退回来源申请用 `items.rollback-source`，均传 `batch_id`、`item_id` 和幂等键。
+
+## 5. 证明与学校文件
+
+- `hr.certificate-templates.list`、`hr.certificate-applications.list`、`hr.certificate-records.list`、`hr.school-documents.list` 按 `--offset` 和 `--limit` 分页。受限读取权限分别按需申请 `hr:certificate-template:read`、`hr:certificate-dispatch:read`（申请与记录）、`hr:school-document:read`。
+- 证明底板、模板、新版本和学校文件上传须传 `--file PATH`（上限 10 MiB），`hr.school-documents.seal` 的附件可选。下载证明 PDF 或学校文件须传 `--output PATH`。
+- 合同和证明批次分别用 `hr.contract-batches`、`hr.certificate-batches`。先 `preflight`，再 `preview-pdf --output PATH`，核对样例与名单。取回执 `data.preview_fingerprint`、`data.sample_person_id`，可用 `data.sample_item_key` 核对明细。仅证明还需 `data.preview_token`，通过 `--data -` 在内存中传递，不记日志或外传。仅在明确授权发送后，按原名单、指纹和样例人员执行 `dispatch --idempotency-key KEY`。证明将通过飞书单聊发送，预览失效须重新预检和预览。

@@ -26,11 +26,13 @@ description: Query and manage MMOS HR personnel profiles, assignments, attendanc
    - 审批写入（强制 ERP Session 确认）：`hr.recruitment-request.review`（或经 `approval.recruitment-request.approve/return`）
 3. **单人刷新（普通写 `hr:person:write`）**
    - `hr person attendance sync`、`hr person feishu-source refresh`
-4. **高危变更（强制 ERP Session 确认 `operation plan` -> 浏览器确认 -> `operation execute`）**
+4. **高危变更（按 `mmos-shared` 核对计划和确认状态，再显式执行）**
    - `hr.historical-person.apply`、`hr.person.assignments.submit`、`hr.person.historical-assignments.save`、`hr.person.monthly-cost-label.save`、`hr.personnel-change.release`
+   - 月度成本标签先用 `hr.person.monthly-cost-label.get` 查版本，月份传 `YYYY-MM-01`。保存计划必填 `expected_version` 和 5～200 字的 `reason`。若 `requires_functional_confirmation` 为真，仅追溯历史交付错账并经二次确认后传 `confirm_functional_override=true`。
    - 全量同步与回填（`hr:person:sync`）：`hr.person.feishu-source.sync`、`hr.person.feishu-source.attachments.backfill`、`hr.person.feishu-employment.sync`、`hr.work-experience.backfill`
 
 ## 敏感 PII 隔离原则
 
+- 仅在明确需要且获授权时用 `hr.person.dossier.sensitive.reveal`（`hr:onboarding-material:sensitive:read`）或 `hr.person.bank-account.reveal`（需人员和账户 ID）查看明文，不纳入常规查询或日志。
 - `hr:bank-account:read`（`hr.person.bank-accounts`）与 `hr:person:attachment:read`（`hr.person.feishu-source.attachment.download`）属于**受限只读 scope**，默认登录会申请，`all:read` 和 `hr:read-all` 预设均不包含。使用 `--scopes` 限制授权时按需单独列出。
 - 下载人员飞书源附件必须通过 `--output PATH` 写入本地受控文件，不在终端日志输出证件号、银行卡号或完整简历。

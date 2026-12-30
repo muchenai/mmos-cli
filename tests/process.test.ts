@@ -93,8 +93,8 @@ it('lists and reads every bundled skill in real processes', async () => {
   expect(iamSkill).not.toMatch(/只读查询与预览（`iam:authorization:read`）/);
   const integrationSkill = JSON.parse((await child(['skills', 'read', 'mmos-integration'])).stdout).data.content as string;
   const integrationDomain = manifest.domains?.find(item => item.domain === 'integration');
-  expect(integrationDomain).toMatchObject({ command_count: 95, available_count: 92, not_enabled_count: 3 });
-  expect(integrationSkill).toContain('95 条命令（92 可用 + 3 明确停用）');
+  expect(integrationDomain).toMatchObject({ command_count: 96, available_count: 93, not_enabled_count: 3 });
+  expect(integrationSkill).toContain('96 条命令（93 可用 + 3 明确停用）');
 });
 
 it('executes multipart historical-contract commands with --data @file.json and optional --file in real processes', async () => {

@@ -26,5 +26,6 @@ description: Query and manage MMOS candidates, newcomer training, checkout recor
 3. **入职材料与更正**
    - 公开 Offer 源列表：`hr onboarding-material offer-sources list`（`hr:onboarding-material:read`）
    - 敏感材料与更正历史（**需授权受限 scope** `hr:onboarding-material:sensitive:read`）：`hr onboarding-material submissions list`、`hr onboarding-material get`、`contact/education/profile/attachment-corrections list`
+   - 仅获授权且确需核验明文时用 `hr onboarding-material sensitive reveal --intake-id ID`，不得将结果写入日志。
    - 附件更正上传（multipart）：`hr onboarding-material attachment-corrections create --intake-id ID --field identity_file --expected-version N --reason "..." --request-id UUID --file PATH --idempotency-key KEY`
    - 注意：系统已刻意排除 6 个免登录公开签退入口及 3 个本地模拟端点（`simulate`、`contract-launch`、`contract-receipt`）。

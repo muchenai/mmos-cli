@@ -47,7 +47,7 @@ git clone https://github.com/muchenai/mmos-cli.git
 cd mmos-cli
 pnpm install --frozen-lockfile
 pnpm pack
-npm install --global ./muchenai-mmos-cli-0.3.0.tgz
+npm install --global ./muchenai-mmos-cli-0.4.0.tgz
 mmos-cli --version
 ```
 
@@ -84,7 +84,8 @@ mmos-cli auth logout
 ```
 
 - `all:read` 只申请普通只读权限。从 0.2.1 起，省略 `--scopes` 会申请所有已开放操作，含写入和敏感读取。网页可取消部分授权。已有委托不会随升级扩大范围，调整时先退出再登录。
-- `whoami` 显示实际委托范围，`capabilities` 显示服务端命令目录。每次请求仍受员工当前权限和数据范围限制。高风险操作需要在网页单独确认计划。
+- `whoami` 显示实际委托范围，`capabilities` 显示服务端命令目录。每次请求仍受员工当前权限和数据范围限制。
+- 高风险操作先运行 `operation plan` 并核对影响范围。`PENDING`（退出码 10）需要在网页确认。如当前委托已获授权，服务端可直接返回 `CONFIRMED`（退出码 0）。创建计划不会执行业务操作，确认后仍需单独调用 `operation execute`。
 - 配置目录默认为 `~/.mmos-cli`，可通过 `MMOS_CLI_HOME` 隔离。凭据保护依赖 Windows DPAPI、macOS 钥匙串或 Linux Secret Service（需要 `secret-tool` 和已解锁的密钥环）。
 - 写入结果不明确时，保留原命令 ID 和幂等键，用 `mmos-cli operation result --command-id ID --idempotency-key KEY` 查询回执。避免重复提交。
 
@@ -104,7 +105,7 @@ Windows 使用 `pnpm test` 运行完整套件，包含真实 DPAPI 和本机 HTT
 命令清单和认证类型由 [MMOS2.0](https://github.com/muchenai/MMOS2.0) 生成。只有更新契约的维护者需要本地 MMOS2.0 仓库和 Git。先确认目标提交已包含服务端生成的清单和 API 类型，然后在本仓库运行以下命令。把示例路径和提交号换成目标版本。
 
 ```sh
-pnpm contracts:sync "../MMOS2.0" 94989c1eb70ebdb331c307ae2674f0bd3c7d8c69
+pnpm contracts:sync "../MMOS2.0" daf5348739b8408dda53fc3629587a82c4479cc0
 git diff --stat
 pnpm verify:static
 pnpm test:portable

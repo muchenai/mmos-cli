@@ -3,7 +3,7 @@ name: mmos-payroll
 description: Query and maintain MMOS payroll cost-grade rates, position costs, monthly payroll trial, statutory/social security, subsidies, commissions, arrears, coverage, funding, closing, payslips, settlement, and tax filings.
 ---
 
-Use `mmos-cli schema --domain payroll --list` (185 commands) to inspect all payroll commands.
+Use `mmos-cli schema --domain payroll --list` (206 commands) to inspect all payroll commands.
 
 ## Rules & Workflows
 
@@ -12,7 +12,9 @@ Use `mmos-cli schema --domain payroll --list` (185 commands) to inspect all payr
 3. **Position costs batch & file import**:
    - Query via `payroll.position-cost.{list,options,summary,changes}`; preview via `payroll.position-cost.batch.preview`, apply via Session-confirmed `payroll.position-cost.batch.apply` with exact `preview_digest`, and retry downstream recalculations via `payroll.position-cost.changes.retry`.
    - File import: upload via `payroll.position-cost.import.upload` (`--file PATH --idempotency-key KEY`) to obtain `archive_id`, then preview/apply via Session-confirmed `payroll.position-cost.import`.
-4. **Monthly payroll lifecycle (2.17 Phase 1/2)**:
+4. **Cost grade center**: use `payroll.cost-grade-center.reevaluations.preview` to review the target month. Keep the batch ID and preview digest for a separate `payroll.cost-grade-center.reevaluations.publish` plan. Check the reason and high-risk confirmation before execution. Detailed results require `payroll:cost-grade-center:sensitive:read`.
+5. **Monthly payroll lifecycle**:
+   - **Commission files**: use `payroll.commissions.cost-evidence.template` or `payroll.commissions.assessments.template` with `--output PATH`. Request `payroll:profit-commissions:template` separately. Use `cost-evidence.upload` or `assessments.parse` with `--month YYYY-MM --file PATH`.
    - **Entities & profiles**: `payroll.entity.list`, `payroll.profile.detail`, `payroll.profile.version.create`. Use the current version when resolving a profile conflict.
    - **Paid holidays & trial**: inspect `org.calendar.statutory-paid.get` by company and month. For `org.calendar.statutory-paid.save` supply the source reference and check the paid dates. Review `payroll.monthly-trial.list` and `payroll.monthly-trial.reconcile` before `payroll.monthly-trial.rate-approve` (current version, source reference and reason).
    - **Attendance fusion**: `payroll.attendance-fusion.precheck.run`, `baseline.freeze`, `build`, `seal`. Resigned import uses multipart `--file`.

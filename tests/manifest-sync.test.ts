@@ -13,25 +13,27 @@ import {
   virtualMultipartFileField,
 } from '../src/commands.js';
 import { CliError } from '../src/runtime/output.js';
+import { requireEnabled } from '../src/operations.js';
 
 const execute = promisify(execFile);
 const entry = fileURLToPath(new URL('../dist/main.js', import.meta.url));
 
-describe('MMOS2.0 origin/main (a8d6256d) contract sync & protocol compatibility', () => {
-  it('registers all 909 commands and 293 scopes across 8 domains without duplicates or unsupported schemas', () => {
-    expect(manifest.commands.length).toBe(909);
-    expect(manifest.scopes?.length).toBe(293);
+describe('MMOS2.0 contract sync & protocol compatibility', () => {
+  it('registers all commands and scopes across 8 domains without duplicates or unsupported schemas', () => {
+    expect(manifest.commands.length).toBe(977);
+    expect(manifest.commands.filter(spec => spec.availability === 'available')).toHaveLength(950);
+    expect(manifest.scopes?.length).toBe(306);
     expect(manifest.domains?.length).toBe(8);
     expect(manifest.scope_presets?.length).toBe(16);
 
     const expectedCounts: Record<string, number> = {
-      annotation: 370,
+      annotation: 376,
       approval: 37,
       organization: 32,
-      payroll: 185,
-      hr: 172,
-      integration: 95,
-      iam: 15,
+      payroll: 206,
+      hr: 210,
+      integration: 96,
+      iam: 17,
       audit: 3,
     };
     for (const [domain, count] of Object.entries(expectedCounts)) {
@@ -72,12 +74,56 @@ describe('MMOS2.0 origin/main (a8d6256d) contract sync & protocol compatibility'
       'payroll:tax-filings:read',
       'payroll:tax-filings:download',
       'payroll:arrears:template',
+      'payroll:cost-grade-center:sensitive:read',
+      'payroll:profit-commissions:template',
+      'hr:certificate-dispatch:read',
+      'hr:certificate-template:read',
+      'hr:school-document:read',
     ];
+    const scopes = new Set(manifest.scopes?.map(item => item.scope));
+    for (const scope of newRestricted) expect(scopes.has(scope), scope).toBe(true);
     for (const preset of manifest.scope_presets ?? []) {
       for (const scope of newRestricted) {
         expect(preset.scopes, `preset ${preset.name} must not include ${scope}`).not.toContain(scope);
       }
     }
+  });
+
+  it('keeps the retired trial decision unavailable and rejects web-only closure and approval', () => {
+    expect(() => commandSpec('trial.failure-decision')).toThrowError(expect.objectContaining({ code: 'UNKNOWN_COMMAND' }));
+    expect(parseCommand(['trial', 'resources', '--trial-id', '8', '--kind', 'secondment']).params)
+      .toEqual({ trial_id: 8, kind: 'secondment' });
+    for (const id of ['project.manual-close', 'acceptance.batch-approve.preview', 'acceptance.batch-approve']) {
+      expect(() => requireEnabled(id)).toThrowError(expect.objectContaining({
+        code: 'COMMAND_NOT_ENABLED', message: expect.stringContaining('WEB_ONLY'),
+      }));
+    }
+  });
+
+  it('validates batch authorization plans and the reason for monthly cost changes', () => {
+    const batch = ['operation', 'plan', '--command-id', 'iam.authorization.batch-save',
+      '--items', '[{"kind":"role"}]', '--reason', '同步角色范围'];
+    expect(() => parseCommand(batch)).toThrow(/--preview-token/);
+    expect(parseCommand([...batch, '--preview-token', 'example']).params)
+      .toMatchObject({ items: [{ kind: 'role' }], preview_token: 'example' });
+    const label = ['hr', 'person', 'monthly-cost-label', 'save', '--person-id', '4', '--month', '2026-12-01',
+      '--label', 'A', '--expected-version', '1'];
+    expect(() => parseCommand(label)).toThrow(/--reason/);
+    expect(parseCommand([...label, '--reason', '核对月度成本标签']).params.reason).toBe('核对月度成本标签');
+  });
+
+  it('recognizes new HR and payroll multipart fields and Feishu downloads', () => {
+    expect(parseCommand(['hr', 'certificate-records', 'get', '--id', '4']).params).toEqual({ record_id: 4 });
+    const seal = ['hr', 'school-documents', 'seal', '--doc-id', '8'];
+    expect(parseCommand(seal).params).toEqual({ doc_id: 8 });
+    expect(parseCommand([...seal, '--file', 'seal.pdf']).params.file).toBe('seal.pdf');
+    expect(() => parseCommand(['hr', 'certificate-templates', 'versions', 'upload', '--template-id', '7'])).toThrow(/--file/);
+    expect(parseCommand(['payroll', 'commissions', 'assessments', 'parse', '--month', '2026-12', '--file', 'scores.xlsx']).params)
+      .toEqual({ month: '2026-12', file: 'scores.xlsx' });
+    const attachment = parseCommand(['integration', 'feishu', 'approvals', 'attachment', 'download',
+      '--instance-code', 'demo', '--attachment-index', '0', '--output', 'receipt.pdf']);
+    expect(attachment.params).toEqual({ instance_code: 'demo', attachment_index: 0 });
+    expect(attachment.flags.output).toBe('receipt.pdf');
   });
 
   it('parses newly added annotation, approval, organization, audit, payroll, and hr commands', () => {

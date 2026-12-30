@@ -219,6 +219,16 @@ it('marks revoked upload credentials invalid through the existing Session authen
   expect(save).toHaveBeenCalledOnce();
 });
 
+it('checks the project context before staging uploads and binds OCR to selected files', () => {
+  const dry = ['--file', 'original.png', '--dry-run'];
+  expect(() => parseCommand(['file', 'upload', '--purpose', 'EVIDENCE', ...dry])).toThrow(/require --project-id/);
+  const call = parseCommand(['call', 'file.upload', '--data', '-', ...dry]);
+  expect(() => mergePayload(call, { purpose: 'REQUIREMENT_ATTACHMENT', project_id: 8 })).toThrow(/Omit --project-id/);
+  const recognize = parseCommand(['requirement', 'attachment', 'ocr-extract', '--ocr-source-file-ids', '[4,5]']);
+  expect(recognize.id).toBe('requirement.attachment.ocr-extract');
+  expect(recognize.params).toEqual({ ocr_source_file_ids: [4, 5] });
+});
+
 it('supports file.upload without project_id for REQUIREMENT_ATTACHMENT and verifies null project_id receipt', async () => {
   const parsed = parseCommand([
     'file', 'upload',

@@ -211,4 +211,11 @@ export function validateParams(id: string, params: unknown): asserts params is R
       throw new CliError('INVALID_PARAMETER', 2, `Invalid parameter ${key} (${flag}): expected ${describeFieldExpectation(field, schema)}`);
     }
   }
+  if (id === 'file.upload') {
+    if (object.purpose === 'REQUIREMENT_ATTACHMENT') {
+      if (object.project_id != null) throw new CliError('INVALID_PARAMETER', 2, 'Omit --project-id for REQUIREMENT_ATTACHMENT');
+    } else if (object.project_id == null) {
+      throw new CliError('MISSING_PARAMETER', 2, 'Project files require --project-id');
+    }
+  }
 }

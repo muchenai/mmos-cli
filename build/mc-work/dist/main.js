@@ -29,8 +29,9 @@ ${catalog ? 'schema sync  登录后同步命令清单，供离线查询和参数
 project list [--search TEXT] [--limit 1..100] [--offset N] [--page-all] [--max-pages 1..100]
 project get --id ID | quotation context --project-id ID
 project +brief --id ID | work +today | output +summary --project-id ID | attendance +month --month YYYY-MM | operating +dashboard | finance +overview | customer +brief --id ID | hr +person-brief --id ID | hr +onboarding-today
-file download --id ID --output PATH [--overwrite]
-file upload [--project-id ID] --purpose PURPOSE --file PATH --idempotency-key KEY
+file download --id ID [--requirement-id ID | --application-id ID [--submission-round N]] [--preview true] --output PATH [--overwrite]
+file upload --project-id ID --purpose PURPOSE --file PATH --idempotency-key KEY
+file upload --purpose REQUIREMENT_ATTACHMENT --file PATH --idempotency-key KEY
 file upload-result --idempotency-key KEY
 Operations and their flags are listed by schema. Boolean filters accept true/false.
 call ID --data @file.json|- [--idempotency-key KEY] [--dry-run]

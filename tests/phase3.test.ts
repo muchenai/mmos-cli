@@ -34,6 +34,11 @@ describe('Phase 3 Approval Governance, Organization & Payroll CLI contract', () 
 
     const payrollUpload = commandSpec('payroll.position-cost.import.upload');
     expect(payrollUpload.transport).toBe('multipart');
+    expect(commandSpec('payroll.coverage.incident-file').transport).toBe('multipart');
+    expect(commandSpec('org.calendar.statutory-paid.save').domain).toBe('organization');
+    expect(commandSpec('payroll.monthly-trial.rate-approve').domain).toBe('payroll');
+    expect(commandSpec('payroll.coverage.config').domain).toBe('payroll');
+    expect(commandSpec('payroll.coverage.incident-note').domain).toBe('payroll');
 
     for (const sensitiveId of [
       'approval.subproject.approve',
@@ -50,6 +55,9 @@ describe('Phase 3 Approval Governance, Organization & Payroll CLI contract', () 
       'org.calendar.annual.apply',
       'payroll.cost-grade-rates.update',
       'payroll.position-cost.batch.apply',
+      'payroll.coverage.export',
+      'payroll.coverage.bill-confirm',
+      'payroll.closing.reopen',
     ]) {
       expect(commandSpec(sensitiveId).confirmation_mode).toBe('session');
       expect(() => requireConfirmation(sensitiveId)).toThrow(CliError);
